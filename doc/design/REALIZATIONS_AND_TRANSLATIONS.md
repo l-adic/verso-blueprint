@@ -184,7 +184,12 @@ summarizes uses. Assessment selects prerequisites before grouping them for displ
 - An inferred use belongs to one source declaration and role. It selects the
   reached Lean declaration at each associated target base after exclusions.
   A sibling under the same base remains a prerequisite. The walk reserves
-  its own root. When both forms apply, the authored use retains its full scope.
+  its own root. Recursive occurrences inside a mutual inductive definition
+  contribute no edges between its members. Each member depends on the
+  family's external constructor inputs.
+- When both forms apply to the same base and demand, the authored use
+  retains its full scope. A hit on one proof in a group containing both a
+  proof and an implementation adds no second use or review input.
 - The use's axis decides each selected declaration's contract. A proof-axis use
   requires the target to be done: each theorem's proof, each data definition's
   implementation and each proposition definition's statement. A statement-axis
@@ -198,7 +203,9 @@ term, the using statement's own dependency-closure check observes the hole.
 Missing targets and targets without ordinary Lean declarations are selection
 failures; a declaration owned by several ordinary realizations of the selected
 role is `ambiguous-native-contract`. Naming a target realization explicitly is
-not supported.
+not supported. A missing source declaration produces a diagnostic on its
+node. If selection of an internal target fails, its selection check blocks
+the consuming declaration even though the graph omits the self-arrow.
 
 When a theorem refers to one target in both type and value, its statement and proof
 select their respective target contracts. The value of a proposition definition

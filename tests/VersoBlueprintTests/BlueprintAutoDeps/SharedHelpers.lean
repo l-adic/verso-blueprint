@@ -82,7 +82,13 @@ run_cmd Lean.Elab.Command.liftCoreM do
   unless grouped.inferred == canonical expected &&
       (SourceData.InferredUse.visible grouped.inferred).size == 2 do
     throwError "Lost declaration attribution or duplicated a visible selector"
-  -- The constructor's type reaches the reserved root via its inductive.
+  -- The return type of an attached constructor must not create a reverse edge.
+  let family ← DependencyAnalysis.makeResolver (← getEnv) fun name =>
+    if name == ``Ticket then #[base `ticket]
+    else if name == ``Ticket.issue then #[base `constructor]
+    else #[]
+  expect family ``Ticket false #[base `constructor]
+  expect family ``Ticket.issue true #[]
   expect resolve ``Ticket.issue true #[]
   expect resolve ``userOfTicket true #[base `constructor]
   expect resolve ``directOnly false #[]

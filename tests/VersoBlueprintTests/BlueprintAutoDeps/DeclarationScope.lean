@@ -6,6 +6,7 @@ Author: Emilio J. Gallego Arias
 import VersoBlueprint
 import VersoBlueprint.Realizations.Assessment
 import VersoBlueprint.Vbp.Frontier
+import VersoBlueprint.Informal.RealizationDisplay
 
 open Lean Elab Command Term Informal Realizations Validation Translations
 namespace DeclarationScope
@@ -44,8 +45,10 @@ theorem overlapping : True := independent
 @[blueprint "client" (autoDeps := true)] theorem needsWork : True := second
 @[blueprint "ready" (autoDeps := true)] theorem ready : True := unrelated
 
-private def proof (node decl : Name) : RequirementKey :=
-  .named (.declaration ⟨node, `Scope, `lean, `proof⟩ ⟨.forSystem `lean `Scope, decl.toString⟩) `proof
+private def contract (role node decl : Name) : RequirementKey :=
+  .named (.declaration ⟨node, `Scope, `lean, role⟩ ⟨.forSystem `lean `Scope, decl.toString⟩) role
+
+private def proof := contract `proof
 
 private def check (ok : Bool) (message : String) : TermElabM Unit :=
   unless ok do throwError message
@@ -93,5 +96,188 @@ run_cmd liftTermElabM do
     "The saved site must retain the path through the same-label prerequisite"
   check ((paths `ready).any (·.isEmpty))
     "A use of an independent declaration exposed a repair on a sibling"
+
+
+-- Recursive occurrences are part of the inductive definition. An external
+-- field of either type is an input to the whole family, even in direct mode.
+mutual
+  inductive Tree where
+  | leaf | branch (xs : Forest)
+  inductive Forest where
+  | nil | cons (x : Tree) (xs : Forest)
+end
+attribute [blueprint "trees" (autoDeps := true)] Tree Forest
+
+@[blueprint "payload" (proofUses := ["absent"])] def Payload := Nat
+mutual
+  inductive ExprTree where
+  | branch (xs : ExprForest)
+  inductive ExprForest where
+  | nil | cons (n : Payload) (x : ExprTree) (xs : ExprForest)
+end
+section
+set_option verso.blueprint.autoDeps.expandUntagged false
+attribute [blueprint "exprs" (autoDeps := true)] ExprTree
+attribute [blueprint "forests" (autoDeps := true)] ExprForest
+end
+
+@[blueprint "mixed"] private theorem original : True := True.intro
+@[blueprint "mixed"] def sibling : Nat := 7
+@[blueprint "privateUse" (autoDeps := true)] private theorem caller : True := original
+@[blueprint "overlap" (autoDeps := true) (proofUses := ["mixed"])]
+theorem withManual : True := original
+@[blueprint "typed" (autoDeps := true)] def typed : Fin (sibling + 1) := ⟨0, Nat.zero_lt_succ _⟩
+@[blueprint "typed" (autoDeps := true)] def untouched : Nat := 0
+@[blueprint "propSource" (autoDeps := true)] def condition : Prop := sibling = 7
+@[blueprint "siblings" (autoDeps := true) (proofUses := [-intermediate])]
+theorem excludeSelf : True := consumer
+@[blueprint "siblings" (autoDeps := true) (proofUses := [-"siblings"])]
+theorem excludeLabel : True := consumer
+
+theorem metaProof : True := True.intro
+
+set_option doc.verso true in
+open Verso Verso.Genre.Manual in
+#docs (Genre.Manual) automaticMetadata "Explicit selectors" :=
+:::::::
+:::theorem "metadata" (lean := "metaProof") (autoDeps := true) (uses := "mixed") (uses_origin := "automatic")
+An explicit use annotated automatic.
+:::
+
+:::theorem "inlineProvider"
+Inline provider.
+:::
+
+```lean "inlineProvider"
+theorem providedInline : True := True.intro
+```
+:::::::
+
+@[blueprint "inlineUser" (autoDeps := true)] theorem usesInline : True := providedInline
+@[blueprint "metadata"] theorem secondProvider : True := True.intro
+@[blueprint "externalUser" (autoDeps := true)] theorem usesExternal : True := metaProof
+
+run_cmd liftTermElabM do
+  let .ok snapshot ← Assessment.run | throwError "Could not assess inductive families"
+  let r := snapshot.registry
+  let complete (k : RequirementKey) := (r.resultForRequirement k).complete
+  let requires (k t : RequirementKey) := (r.requirement? k).any (·.prerequisites.contains t)
+  let impl := contract `implementation
+  let stmt := contract `statement
+  for decl in #[``Tree, ``Forest] do
+    check (complete (impl `trees decl)) "Structural recursion created a Blueprint cycle"
+  let t := impl `exprs ``ExprTree
+  let f := impl `forests ``ExprForest
+  for k in #[t, f] do
+    check (!complete k && requires k (impl `payload ``Payload) &&
+      !requires k t && !requires k f)
+      "A mutual family must retain the other member's external constructor inputs"
+  let data := impl `mixed ``sibling
+  let theoremKey := proof `mixed ``original
+  let owner := proof `privateUse ``caller
+  check (requires owner theoremKey && !requires owner data && complete owner)
+    "The private declaration was widened to its sibling"
+  check (requires (stmt `typed ``typed) data && !requires (stmt `typed ``untouched) data &&
+      requires (stmt `propSource ``condition) data)
+    "Type and proposition-body hits must select the reached implementation"
+  let manual := proof `overlap ``withManual
+  let (_, saved, _) := snapshot.completionWithFrontier
+  let rows := saved.uses.filter (·.source.node == `overlap)
+  check (requires manual theoremKey && requires manual data && rows.size == 1 &&
+    rows.all (fun e => e.origin == .manual && e.resolutionOutcome.requirements == canonical #[data, theoremKey]))
+    "An explicit mixed-base use must keep both contracts on one manual row"
+  let metaRows := saved.uses.filter (·.source.node == `metadata)
+  check (metaRows.size == 1 && metaRows.all (fun e =>
+      e.source.format == `verso && e.origin == .automatic &&
+      e.selectedTargets == #[⟨`mixed, `Scope, `lean, `statement⟩]) &&
+      !requires (stmt `metadata ``metaProof) data)
+    "Explicit prose tagged automatic must remain a citation on its authored source"
+  for decl in #[``excludeSelf, ``excludeLabel] do
+    check (complete (proof `siblings decl)) "An exclusion must apply to the entire selected base"
+  check (requires (proof `inlineUser ``usesInline) (proof `inlineProvider ``providedInline))
+    "The inline association was not admitted as an ordinary native owner"
+  let usingExternal := proof `externalUser ``usesExternal
+  check (requires usingExternal (proof `metadata ``metaProof) &&
+      !requires usingExternal (proof `metadata ``secondProvider))
+    "An external Lean association must preserve its exact native target"
+
+-- Assess saved reviews against the actual selected prerequisites. One
+-- review follows the proof's dependencies, the other only its own subject.
+private def reviewContracts (r : Registry) (key : RequirementKey) : TermElabM Registry := do
+  let some proofCheck := r.requirement? key | throwError "Missing proof to review"
+  let reviews := #[`dependent, `standalone].map fun name => ({
+    provenance := { id := name, moduleName := `Scope }
+    value := {
+      key := .named key.subject name, expected := .review `test `MockReviewer
+      prerequisites := if name == `dependent then proofCheck.prerequisites else #[] }
+    } : Contribution Requirement)
+  let input := r.contributions
+  let .ok registry := admit { input with requirements := input.requirements ++ reviews }
+    | throwError "Could not admit review controls"
+  return registry
+
+-- Replay the typed handoff at the collector boundary. A provider can be
+-- unavailable without changing any of the other declarations in the group.
+set_option maxHeartbeats 800000 in
+run_cmd liftTermElabM do
+  let .ok facts ← Capture.collect (Capture.Raw.ofState (← Informal.Environment.resolvedState))
+    | throwError "Failed to capture replay controls"
+  let replay (change : SourceData.InferredUse → SourceData.InferredUse) : TermElabM Assessment.Snapshot := do
+    let uses := facts.uses.map fun batch => { batch with inferred := batch.inferred.map change }
+    match Elaboration.evaluate { facts with uses } with
+    | .error issues => throwError "A scoped failure aborted assessment: {repr issues}"
+    | .ok snapshot => pure snapshot
+  let before ← replay id
+  let manual := RequirementKey.named (proof `overlap ``withManual).subject `proof.dependencySelection
+  let withoutOverlap := facts.uses.map fun batch =>
+    { batch with inferred := batch.inferred.filter (·.owner != ``withManual) }
+  let .ok alone := Elaboration.evaluate { facts with uses := withoutOverlap }
+    | throwError "Could not select the authored use alone"
+  check ((before.registry.bindingFor manual).isSome &&
+    before.registry.bindingFor manual == alone.registry.bindingFor manual)
+    "An already covered inference changed the selection binding"
+  let tagged := facts.uses.map fun batch =>
+    { batch with authored := batch.authored.map fun use => { use with origin := .automatic } }
+  let .ok taggedSnapshot := Elaboration.evaluate { facts with uses := tagged }
+    | throwError "Could not select the explicit native metadata"
+  check ((taggedSnapshot.registry.requirement? (proof `manual ``other)).any
+    (·.prerequisites.contains (proof `siblings ``consumer)))
+    "An origin tag narrowed an explicit native selector to the inferred declaration"
+  let affected := proof `siblings ``consumer
+  let moved ← replay fun hit =>
+    if hit.owner == ``consumer then { hit with reached := ``independent } else hit
+  let old ← reviewContracts before.registry affected
+  let current ← reviewContracts moved.registry affected
+  for name in #[`dependent, `standalone] do
+    let key := RequirementKey.named affected.subject name
+    let some binding := old.bindingFor key | throwError "Missing original review binding"
+    let some updated := current.bindingFor key | throwError "Missing updated review binding"
+    let some request := current.requirement? key | throwError "Missing review contract"
+    let saved : Evidence := {
+      id := name, requirement := key, binding
+      observation := .review { criterion := `test, reviewer := `MockReviewer, outcome := .passed } }
+    let expected := if name == `dependent then some DiagnosticCode.staleContent else none
+    check (saved.mismatch? request updated == expected)
+      "Only a review selecting the changed prerequisites should go stale"
+  let lost ← replay fun hit =>
+    if hit.owner == ``consumer then { hit with reached := `absentSibling }
+    else if hit.owner == ``caller then { hit with owner := `missingOwner }
+    else hit
+  check (lost.sourceDiagnostics.nodes.any fun (label, issue) =>
+    label == `privateUse && issue.code == DiagnosticCode.missingUseRealization)
+    "An unavailable source must produce a local diagnostic"
+  let gate := RequirementKey.named affected.subject `proof.dependencySelection
+  let unaffected := proof `siblings ``independent
+  let prior := before.registry.bindingFor unaffected
+  check (prior.isSome && lost.registry.bindingFor unaffected == prior &&
+    before.registry.bindingFor gate != lost.registry.bindingFor gate)
+    "Changing a selection must preserve the independent sibling's binding"
+  let (_, frontier, _) := lost.completionWithFrontier
+  check (frontier.requirements.any fun row => row.key == affected && row.blockedBy.contains gate)
+    "A failed internal selection must remain an explicit blocker"
+  let node := (Informal.RealizationDisplay.Index.ofRecords frontier.toRecords).node `siblings
+  check (node.prerequisites.any fun req => req.ref.key == gate && req.reasons.any fun reason =>
+    reason.code == DiagnosticCode.unavailableNativeContract && reason.node == "siblings")
+    "The saved display lost the reason for the hidden prerequisite"
 
 end DeclarationScope

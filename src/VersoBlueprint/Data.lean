@@ -37,8 +37,17 @@ structure NodeInventory extends NodeMetadata where
 deriving Repr, Inhabited
 
 /-- Visible selectors in canonical inference order followed by authored order. -/
-def NodeInventory.uses (node : NodeInventory) : Array Realizations.AuthoredUse :=
-  SourceData.InferredUse.visible node.inferredUses ++ node.authoredUses
+def NodeInventory.uses (node : NodeInventory) : Array Realizations.AuthoredUse := Id.run do
+  let inferred := SourceData.InferredUse.visible node.inferredUses
+  if node.authoredUses.isEmpty then return inferred
+  -- Keep producer inputs intact. A reader sees an identical selector once.
+  let mut seen : Std.TreeSet Realizations.AuthoredUse := .ofArray inferred
+  let mut uses := inferred
+  for use in node.authoredUses do
+    unless seen.contains use do
+      seen := seen.insert use
+      uses := uses.push use
+  return uses
 
 /-- Shared metadata for the validation model; source inventory is collected separately. -/
 def NodeInventory.toConcept (node : NodeInventory) (label : Name) (title : String) : Realizations.Node :=

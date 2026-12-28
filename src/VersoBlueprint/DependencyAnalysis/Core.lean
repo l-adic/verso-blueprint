@@ -74,19 +74,31 @@ private def bodyConstants (info : ConstantInfo) : Array Name :=
   | .inductInfo info => info.ctors.toArray
   | .axiomInfo _ | .quotInfo _ => #[]
 
-/-- Constructor types are the root inductive's own body, not helper expansion.
-Keep direct-only inference for inductive roots while respecting any explicit
-constructor associations supplied through the contribution API. -/
-private def rootBodyConstants (env : Environment) (attachmentsFor : Name → Array RealizationBase)
-    (info : ConstantInfo) : Array Name := Id.run do
-  let .inductInfo info := info | return bodyConstants info
-  let mut constants := #[]
-  for ctor in info.ctors do
-    if !(attachmentsFor ctor).isEmpty then
-      constants := constants.push ctor
-    else if let some ctorInfo := env.find? ctor then
-      constants := constants ++ ctorInfo.type.getUsedConstants
-  return constants
+/-- The declarations Lean introduces in one mutual inductive block share
+one definition. Constructor references to its types are recursive occurrences,
+not prerequisites. Inspect every member's constructors for external inputs,
+including in direct-only mode. An attached constructor remains a boundary. -/
+private def rootConstants (env : Environment) (attachmentsFor : Name → Array RealizationBase)
+    (info : ConstantInfo) : Array Name × Array Name := Id.run do
+  let type := info.type.getUsedConstants
+  match info with
+  | .inductInfo root =>
+    let mut body := #[]
+    for name in root.all do
+      let some (.inductInfo member) := env.find? name | continue
+      for ctor in member.ctors do
+        if !(attachmentsFor ctor).isEmpty then
+          body := body.push ctor
+        else if let some ctorInfo := env.find? ctor then
+          body := body ++ ctorInfo.type.getUsedConstants
+    return (type, body.filter (!root.all.contains ·))
+  | .ctorInfo ctor =>
+    -- The definition can depend on an attached constructor. Its return
+    -- type must not send the walk back to the definition.
+    let some (.inductInfo root) := env.find? ctor.induct | return (type, type)
+    let external := type.filter (!root.all.contains ·)
+    return (external, external)
+  | _ => return (type, bodyConstants info)
 
 /-- The memo is valid for exactly this environment and attachment lookup. -/
 private structure Search where
@@ -154,8 +166,9 @@ private def Search.frontierAttachments (search : Search)
 private def Search.infer (search : Search) (expandHelpers : Bool)
     (decl : Name) (info : ConstantInfo) : CoreM (Array (Name × RealizationBase) × Array (Name × RealizationBase)) := do
   let walk := search.frontierAttachments decl
-  let type ← walk info.type.getUsedConstants expandHelpers
-  let body ← walk (rootBodyConstants search.env search.attachmentsFor info) expandHelpers
+  let (types, bodies) := rootConstants search.env search.attachmentsFor info
+  let type ← walk types expandHelpers
+  let body ← walk bodies expandHelpers
   return (type, body)
 
 /-- Inspect one declaration independently of any inventory capture. -/

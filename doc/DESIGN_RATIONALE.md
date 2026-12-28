@@ -455,7 +455,7 @@ by content would change what the user asked to review.
 **Before compressing a repeated fact, establish whether it needs to exist
 at that multiplicity in the semantic model.** Ask what can change for one
 occurrence while the others stay fixed. For example, several declarations
-can share a realization's dependency selection while each has its own
+can share a realization's authored dependency selection while each has its own
 evidence and result. Compute the selection at its owner and preserve each
 declaration's independent checks. Then measure what still repeats in the
 saved representation. A reader must be able to resolve references without

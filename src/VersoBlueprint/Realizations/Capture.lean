@@ -340,8 +340,9 @@ structure UseBatch where
   inferred : Array InferredUse := #[]
   authored : Array AuthoredUse := #[]
 
+/-- Admission also checks dependencies internal to a label. -/
 def UseBatch.selectors (batch : UseBatch) : Array AuthoredUse :=
-  InferredUse.visible batch.inferred ++ batch.authored
+  batch.inferred.map InferredUse.toUse ++ batch.authored
 
 /-- Source data and answers before elaboration. Ordinary declarations carry
 no generated contracts. Authored records pass through unchanged. -/
@@ -458,6 +459,9 @@ private def ordinaryNodeIssue (raw : Raw) (node : NodeStep) : Option Diagnostic 
 private def ordinaryUses (node : NodeStep) : Except Diagnostic UseBatch := do
   let authored := node.accepted.authoredUses ++ node.accepted.sources.flatMap SourceData.SourceSelection.adoptedUses
   let batch : UseBatch := { inferred := node.accepted.inferredUses, authored }
+  if let some hit := batch.inferred.find? (fun h => h.owner.isAnonymous || h.reached.isAnonymous) then
+    throw { code := "use-destination-mismatch", subject := hit.source.address
+            message := "An inferred use requires both Lean declaration names" }
   let uses := batch.selectors
   if let some use := uses.find? (!SourceData.validUse node.label ·) then
     throw { code := "use-destination-mismatch", subject := use.source.address
