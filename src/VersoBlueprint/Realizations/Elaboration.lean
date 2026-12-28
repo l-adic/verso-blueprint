@@ -349,7 +349,7 @@ private def connectUses (collected : Candidate) (uses : Array SelectedUse) : Can
   let authoredBySource := (canonical collected.uses).foldl (init := ({} : Std.HashMap RealizationKey (Array AuthoredUse)))
     fun out use => out.alter use.source fun found => some ((found.getD #[]).push use)
   let mut collected := collected
-  let mut additions : Std.HashMap RequirementKey (Array RequirementKey) := {}
+  let mut additions : Std.HashMap RequirementKey (RequirementKey × Array RequirementKey) := {}
   for model in collected.input.realizations.map (·.value) do
     let relevant := usesBySource[model.key]?.getD #[]
     if relevant.isEmpty || model.isPlanned then continue
@@ -362,40 +362,46 @@ private def connectUses (collected : Candidate) (uses : Array SelectedUse) : Can
       continue
     if model.context.system != some `lean then continue
     let some role := NativeLean.NativeRole.ofName? model.key.role | continue
-    for declaration in model.declarations do
-      let subject := Subject.declaration model.key declaration.object
-      let name := model.key.role
-      let validator := role.validator
-      let key : RequirementKey := .named subject name
-      unless nativeContracts[key]? == some validator do continue
-      let selectionKey : RequirementKey := .named subject (name ++ `dependencySelection)
-      let bindings := relevant.map fun edge =>
-        let part := edge.bindingData
-        (part.compress, part)
-      let bindings := (bindings.qsort fun left right => left.1 < right.1).map (·.2)
-      let failures := relevant.filterMap fun edge => match edge.selected with
-        | .error diagnostic => some (diagnostic, edge.use.target.node) | .ok _ => none
-      additions := additions.insert key (#[selectionKey] ++ relevant.flatMap (·.requirements))
+    let name := model.key.role
+    let owners := model.declarations.filterMap fun declaration =>
+      let key := RequirementKey.named (.declaration model.key declaration.object) name
+      if nativeContracts[key]? == some role.validator then some key else none
+    if owners.isEmpty then continue
+
+    -- The realization selects its dependencies once. Each declaration still
+    -- binds that selection to its own gate and keeps its own prerequisites.
+    let bindings := relevant.map fun edge =>
+      let part := edge.bindingData
+      (part.compress, part)
+    let content := (Json.arr ((bindings.qsort fun left right => left.1 < right.1).map (·.2))).compress
+    let targets := relevant.flatMap (·.requirements)
+    let failures := relevant.filterMap fun edge => match edge.selected with
+      | .error diagnostic => some (diagnostic, edge.use.target.node) | .ok _ => none
+    -- Readers need the dependency's node. Its address in `subject` is only for display.
+    let report := letI : Ord (Diagnostic × Name) := lexOrd
+      (canonical failures).map fun (diagnostic, node) => (toJson diagnostic).setObjVal! "node" (toJson node)
+    let observation := Observation.check {
+      validator := dependencySelectionValidator
+      outcome := if failures.isEmpty then .passed else .unavailable
+      explanation := if failures.isEmpty then "Every dependency selected its exact current native contract"
+        else (Json.arr report).compress }
+    for key in owners do
+      let selectionKey := RequirementKey.named key.subject (name ++ `dependencySelection)
+      let id := BindingEncoding.requirementKey selectionKey
+      additions := additions.insert key (selectionKey, targets)
       collected := { collected with input := { collected.input with
-        requirements := collected.input.requirements.push (contribution `requirement (BindingEncoding.requirementKey selectionKey) {
+        requirements := collected.input.requirements.push (contribution `requirement id {
           key := selectionKey, expected := .check dependencySelectionValidator })
-        bindingInputs := collected.input.bindingInputs.push (contribution `dependencySelection (BindingEncoding.requirementKey selectionKey) {
-          subject, name := selectedUses, requirement := some selectionKey
-          content := (Json.arr bindings).compress }) } }
-      -- Readers need the dependency's node. Its address in `subject` is only for display.
-      let report := letI : Ord (Diagnostic × Name) := lexOrd
-        (canonical failures).map fun (diagnostic, node) => (toJson diagnostic).setObjVal! "node" (toJson node)
-      collected := recordObservation collected selectionKey (.check {
-        validator := dependencySelectionValidator
-        outcome := if failures.isEmpty then .passed else .unavailable
-        explanation := if failures.isEmpty then "Every dependency selected its exact current native contract"
-          else (Json.arr report).compress })
+        bindingInputs := collected.input.bindingInputs.push (contribution `dependencySelection id {
+          subject := key.subject, name := selectedUses, requirement := some selectionKey, content }) } }
+      collected := recordObservation collected selectionKey observation
   if additions.isEmpty then return collected
   return { collected with input.requirements := collected.input.requirements.map fun record =>
     if !record.provenance.generated then record else
     match additions[record.value.key]? with
     | none => record
-    | some keys => { record with value.prerequisites := canonical (record.value.prerequisites ++ keys) } }
+    | some (gate, targets) =>
+      { record with value.prerequisites := canonical (record.value.prerequisites.push gate ++ targets) } }
 
 /-- Derive edge-local own-type observations from the real native declaration
 checks already run for this capture. This reuses only the underlying checked

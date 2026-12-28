@@ -77,6 +77,12 @@ theorem proofUser : True := True.intro
 @[blueprint "dependencies.mixedUser" (proofUses := ["dependencies.mixed"])]
 theorem mixedUser : True := True.intro
 
+@[blueprint "dependencies.shared" (proofUses := ["dependencies.clean", "dependencies.missing"])]
+theorem sharedClean : True := True.intro
+
+@[blueprint "dependencies.shared"]
+theorem sharedAdmitted : True := admitted
+
 /-- A definition's body is part of its meaning, so it gates a statement using it. -/
 @[blueprint "dependencies.admittedDefinitionUser" (uses := ["dependencies.admittedDefinition"])]
 theorem admittedDefinitionUser : True := True.intro
@@ -327,6 +333,23 @@ run_cmd liftTermElabM do
       s!"Native validity and Blueprint closure were conflated for {repr key}"
   ensure (!(registry.resultForRequirement (contract "consumer" ``consumer `proof)).complete)
     "A dependent completed through an unfinished dependency"
+
+  -- The use belongs to the proof realization. Each declaration owns its
+  -- statement, selection check and native evidence, even on partial selection.
+  let selectionBinding (decl : Name) (locallyComplete : Bool) : TermElabM ContentBinding := do
+    let proof := contract "shared" decl `proof
+    let statement := contract "shared" decl `statement
+    let check := RequirementKey.named proof.subject `proof.dependencySelection
+    ensure ((registry.localResult proof).complete == locallyComplete &&
+        (registry.requirement? proof).any (·.prerequisites == canonical #[statement, check, cleanProof]) &&
+        (registry.resultForRequirement proof).blockedBy == #[check])
+      s!"Shared dependency selection lost the exact prerequisites or evidence of {decl}"
+    let some binding := registry.bindingFor check | throwError "Missing selection binding for {decl}"
+    return binding
+  let first ← selectionBinding ``sharedClean true
+  let second ← selectionBinding ``sharedAdmitted false
+  ensure (first != second)
+    "Identical use selections must still bind distinct declarations"
 
   -- The failed selection alone gates a node with no admitted dependency.
   let unresolvedStatement := contract "unresolved" ``unresolved `statement
