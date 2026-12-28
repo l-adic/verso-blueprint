@@ -414,8 +414,14 @@ statement, so a reference to `S` contributes a statement dependency. A data
 definition contributes type dependencies to its statement and body
 dependencies to its implementation. Blueprint classifies each checked
 declaration's dependencies by role, including in blocks that contain several
-declarations. Each inferred use gates the checked declarations in its source
-origin and role and selects the origin of the reached declaration. At an unassociated
+declarations. Each inferred use gates only the declaration whose type or
+body produced it. It selects the declaration reached at the associated origin.
+For example, if proofs `p` and `q` share a label and only `p` uses `r`, an
+unfinished `r` can block `p` while `q` remains complete. This also applies
+when `r` shares their label. An explicit `proofUses` on that group still
+applies to both proofs.
+
+At an unassociated
 definition, theorem, or opaque declaration, when helper expansion is enabled,
 each walk follows both its type and body, keeping the axis of the walk that
 reached it. For example, a helper's type can introduce a proof dependency when

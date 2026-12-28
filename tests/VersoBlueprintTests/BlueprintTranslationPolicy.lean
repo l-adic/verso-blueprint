@@ -692,9 +692,12 @@ run_cmd liftTermElabM do
   let source := Name.mkSimple "policy-import-consumer"
   let .some edge := snapshot.uses.find? (·.source == source) | throwError "Missing imported use"
   verify (edge.use.target == .reachedBase (native target `statement).base .complete &&
-    edge.requirements.size == 2 &&
-    edge.requirements.all (fun req => (r.resultForRequirement req).complete))
-    "The imported caller must resolve both declarations at its persisted reached base"
+    edge.requirements.size == 1 &&
+    edge.requirements.all (fun req => (r.resultForRequirement req).complete &&
+      match req.subject with
+      | .declaration _ obj => obj.native == (``PolicyDependencyOwner.original).toString
+      | _ => false))
+    "The imported caller must select only the reached declaration despite a later sibling"
   let sourceKey := native source `proof
   let targetKey := native target `proof
   let withSelectors (targets : Array AuthoredTarget) := {

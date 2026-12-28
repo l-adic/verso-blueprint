@@ -194,19 +194,23 @@ def validTarget : AuthoredTarget → Bool
   | .reachedBase base _ => base.valid
   | .exact key => key.valid
 
-/-- Whether an inferred or manual dependency target is permitted for `base` after
-applying self-edge suppression and explicit exclusions. -/
+/-- Resolve an author exclusion against the reached base. A suppressed graph
+self-edge and a declaration excluded by its author are different facts. -/
+def excludedDependency (excluded : Array AuthoredTarget) (reached : RealizationBase) : Bool :=
+  excluded.any fun exclusion =>
+    match exclusion with
+    | .bare label _ => label == reached.node
+    | .reachedBase target _ => target == reached
+    | .exact key => key.base == reached
+
+/-- An authored use names a whole destination. It cannot require its own base. -/
 def allowsDependency (base : RealizationBase)
     (excluded : Array AuthoredTarget) (target : AuthoredTarget) : Bool :=
   let reached := match target with
     | .bare label _ => { base with node := label }
     | .reachedBase target _ => target
     | .exact key => key.base
-  reached != base && !excluded.any fun exclusion =>
-    match exclusion with
-    | .bare label _ => label == reached.node
-    | .reachedBase target _ => target == reached
-    | .exact key => key.base == reached
+  reached != base && !excludedDependency excluded reached
 
 /-- One inferred use before aggregation. Both names are exact Lean identities.
 The source role determines demand, including statement-valued definitions.

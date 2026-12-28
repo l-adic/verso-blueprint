@@ -189,7 +189,10 @@ private def Search.inferDeclUsesFor (search : Search)
   let mkUses (role : Name) (targets : Array (Name × RealizationBase)) :=
     targets.filterMap fun (reached, target) =>
       let hit : SourceData.InferredUse := { source := spec.base.keyFor role, owner := decl.name, target, reached }
-      if spec.allowsUse stmtExcl proofExcl hit.toUse then some hit else none
+      -- The search already reserves the root. Other declarations under the
+      -- same label still supply contracts, even when the graph hides the edge.
+      let excluded := if role == `statement then stmtExcl else proofExcl
+      if SourceData.excludedDependency excluded target then none else some hit
   return mkUses `statement type ++ mkUses decl.bodyRole body
 
 structure Resolution where

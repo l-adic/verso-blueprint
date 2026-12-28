@@ -10,8 +10,8 @@ import VersoBlueprint.Realizations.Assessment
 /-! Which native contracts each declared use selects. Every selection below comes
 from an ordinary capture of this module's real declarations; nothing is mocked.
 
-A label's ordinary Lean declarations form one development, and a use requires
-all of them. The use's axis decides the contract of each declaration: a
+An authored label use requires all its ordinary Lean declarations. Inference
+selects the reached declarations. The use's axis decides the contract of each declaration: a
 proof-axis use requires each theorem's proof, a statement-axis use only each
 theorem's statement; both require each data definition's implementation and
 each proposition definition's statement. -/
