@@ -452,6 +452,15 @@ statement can cite the same lemma and select identical bytes. Each can have
 its own dependencies and approvals. Sharing bytes is safe. Merging subjects
 by content would change what the user asked to review.
 
+**Before compressing a repeated fact, establish whether it needs to exist
+at that multiplicity in the semantic model.** Ask what can change for one
+occurrence while the others stay fixed. For example, several declarations
+can share a realization's dependency selection while each has its own
+evidence and result. Compute the selection at its owner and preserve each
+declaration's independent checks. Then measure what still repeats in the
+saved representation. A reader must be able to resolve references without
+reconstructing the policy that selected them.
+
 * **Construction establishes meaning.** Give distinct capabilities to
   intermediate and finalized values. An unanswered query cannot silently
   become an empty answer. Keep derived indexes local to one immutable input
