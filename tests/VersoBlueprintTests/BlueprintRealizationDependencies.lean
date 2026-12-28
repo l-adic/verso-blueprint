@@ -622,7 +622,7 @@ run_cmd liftTermElabM do
   let explicitUse := { originalUse with target := .reachedBase ⟨helper, `iris_v1, `lean⟩ .complete }
   let statementDemand := { implicitUse with target := .bare helper .statement }
   let withUses (raw : Capture.Raw) (uses : Array AuthoredUse) :=
-    { raw with nodes := raw.nodes.map fun (label, node) => (label, if label == iris then { node with uses } else node) }
+    { raw with nodes := raw.nodes.map fun (label, node) => (label, if label == iris then { node with authoredUses := uses, inferredUses := #[] } else node) }
   let failedPlan := Capture.plan (withUses irisRaw #[statementDemand])
   let observations ← obtain (← Capture.observe failedPlan)
   let failedChecks := observations.checks.map fun row =>
@@ -645,7 +645,7 @@ run_cmd liftTermElabM do
 
   let conflicting := { explicitUse with intent := .technical }
   let replaceUses (uses : Array AuthoredUse) := { irisRaw with nodes := irisRaw.nodes.map fun (label, node) =>
-    (label, if label == iris then { node with uses } else node) }
+    (label, if label == iris then { node with authoredUses := uses, inferredUses := #[] } else node) }
   for uses in #[#[implicitUse, conflicting], #[conflicting, implicitUse]] do
     let plan := Capture.plan (replaceUses uses)
     let observations ← obtain (← Capture.observe plan)

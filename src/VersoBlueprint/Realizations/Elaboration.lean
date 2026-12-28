@@ -34,7 +34,7 @@ private def nativeContracts (facts : Facts) : Candidate := Id.run do
     input := { nodes := facts.nodes, documents := facts.documents, objects := facts.objects
                bindingInputs := facts.bindingInputs, baseClassifications := facts.baseClassifications }
     sourceDiagnostics := facts.sourceDiagnostics
-    uses := facts.uses
+    uses := facts.uses.flatMap UseBatch.selectors
     nativeChecks := facts.nativeChecks }
   let mut generated : Std.HashSet RequirementKey := {}
   for declaration in facts.declarations do

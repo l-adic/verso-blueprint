@@ -72,7 +72,7 @@ def mergeContribution (label : Label) (node : NodeInventory)
           let article := if "aeiou".contains role.front then "an" else "a"
           conflict s!"Label {label}: duplicate-source: realization '{source.destination.realization.address}' already has {article} {role} source"
     sources := sources.push source
-  let uses ← mergeUses label node.uses incoming.uses
+  let authoredUses ← mergeUses label node.authoredUses incoming.uses
   let autoDeps := node.autoDeps ++ incoming.autoDeps
   let planning := node.planning ++ incoming.planning
   let parent ← mergeMetadata label "parents" node.parent incoming.parent
@@ -91,7 +91,7 @@ def mergeContribution (label : Label) (node : NodeInventory)
   return { node with
     kind, kindIsExplicit
     count := if node.count == 0 then incoming.count else node.count
-    sources, uses, autoDeps, planning, parent, owner, effort, prUrl, issueUrl
+    sources, authoredUses, autoDeps, planning, parent, owner, effort, prUrl, issueUrl
     tags := incoming.tags.foldl pushUnique node.tags
     policyOptOuts := Realizations.canonical (node.policyOptOuts ++ incoming.policyOptOuts) }
 

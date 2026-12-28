@@ -701,7 +701,7 @@ run_cmd liftTermElabM do
     raw with
     nodes := raw.nodes.map fun (label, inventory) =>
       (label, if label == source then
-        { inventory with uses := targets.map fun target => { source := sourceKey, target } }
+        { inventory with inferredUses := #[], authoredUses := targets.map fun target => { source := sourceKey, target } }
       else inventory) }
   let selectors : Array AuthoredTarget := #[.bare target .complete, .exact targetKey]
   let forward ← captureRaw (withSelectors selectors)
@@ -795,7 +795,7 @@ run_cmd liftTermElabM do
       (record : Environment.AuthoringRecord) : Capture.Raw := {
     nodes := #[(root, {
       sources := #[author rootKey (Context.prose rootKey.origin) "Prose"]
-      uses := #[{ source := rootKey, target }] }),
+      authoredUses := #[{ source := rootKey, target }] }),
       (reference, { sources })]
     registered := ({} : NameSet).insert root |>.insert reference
     facts := [], authored := #[record], initialIssues := #[] }

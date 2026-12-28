@@ -208,6 +208,26 @@ def allowsDependency (base : RealizationBase)
     | .reachedBase target _ => target == reached
     | .exact key => key.base == reached
 
+/-- One inferred use before aggregation. Both names are exact Lean identities.
+The source role determines demand, including statement-valued definitions.
+Only the recipe is persisted in the environment. -/
+structure InferredUse where
+  source : RealizationKey
+  owner : Name
+  target : RealizationBase
+  reached : Name
+  deriving Ord, Repr, Inhabited, BEq, DecidableEq
+
+def InferredUse.toUse (hit : InferredUse) : AuthoredUse := {
+  source := hit.source
+  target := .reachedBase hit.target (if hit.source.role == `statement then .statement else .complete)
+  origin := .automatic }
+
+/-- The concept graph does not display internal declaration dependencies. -/
+def InferredUse.visible (hits : Array InferredUse) : Array AuthoredUse :=
+  canonical (hits.filterMap fun hit =>
+    if hit.source.base == hit.target then none else some hit.toUse)
+
 /-- One compiled Lean declaration tracked by an automatic-dependency request,
 together with the immutable body-owner role (`statement`, `proof`, or
 `implementation`) determined at registration time. -/

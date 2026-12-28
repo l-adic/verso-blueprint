@@ -110,11 +110,11 @@ labelled declaration can have the same spelling once macro scopes are erased.
 -/
 private def Search.frontierAttachments (search : Search)
     (root : Name) (seeds : Array Name) (expandHelpers : Bool) :
-    CoreM (Array RealizationBase) := do
+    CoreM (Array (Name × RealizationBase)) := do
   let empty ← search.empty.get
   let mut pending := seeds
   let mut visited : Std.HashSet Name := ({} : Std.HashSet Name).insert root
-  let mut attachments : Std.HashSet RealizationBase := {}
+  let mut attachments : Std.HashSet (Name × RealizationBase) := {}
   let mut parents : Std.HashMap Name (Array Name) := {}
   let mut barriers := #[root]
   while !pending.isEmpty do
@@ -126,7 +126,7 @@ private def Search.frontierAttachments (search : Search)
     let associated := search.attachmentsFor decl
     if !associated.isEmpty then
       barriers := barriers.push decl
-      for base in associated do attachments := attachments.insert base
+      for base in associated do attachments := attachments.insert (decl, base)
       continue
     if !expandHelpers then continue
     match search.env.find? decl with
@@ -149,19 +149,20 @@ private def Search.frontierAttachments (search : Search)
       barriers := barriers ++ parents.getD decl #[]
     unless visited.isEmpty do
       search.empty.modify fun known => visited.fold (·.insert ·) known
-  return canonical attachments.toArray
+  return attachments.toArray
 
 private def Search.infer (search : Search) (expandHelpers : Bool)
-    (decl : Name) (info : ConstantInfo) : CoreM DeclarationReferences := do
+    (decl : Name) (info : ConstantInfo) : CoreM (Array (Name × RealizationBase) × Array (Name × RealizationBase)) := do
   let walk := search.frontierAttachments decl
   let type ← walk info.type.getUsedConstants expandHelpers
   let body ← walk (rootBodyConstants search.env search.attachmentsFor info) expandHelpers
-  return { type, body }
+  return (type, body)
 
 /-- Inspect one declaration independently of any inventory capture. -/
 def inferWith (env : Environment) (attachmentsFor : Name → Array RealizationBase)
     (expandHelpers : Bool) (decl : Name) (info : ConstantInfo) : CoreM DeclarationReferences := do
-  (← startSearch env attachmentsFor).infer expandHelpers decl info
+  let (type, body) ← (← startSearch env attachmentsFor).infer expandHelpers decl info
+  return { type := canonical (type.map (·.2)), body := canonical (body.map (·.2)) }
 
 /-- Resolve exclusions at the same time and against the same associations as positive uses. -/
 private def resolveSpecExclusions (attachmentsFor : Name → Array RealizationBase)
@@ -183,23 +184,23 @@ private def Search.inferDeclUsesFor (search : Search)
     (spec : SourceData.AutoDepSpec)
     (stmtExcl proofExcl : Array AuthoredTarget)
     (decl : SourceData.AutoDepDecl) (info : ConstantInfo) :
-    CoreM (Array AuthoredUse) := do
-  let refs ← search.infer spec.expandHelpers decl.name info
-  let mkUses (role : Name) (demand : UseDemand) (targets : Array RealizationBase) :=
-    targets.filterMap fun target =>
-      let use : AuthoredUse := {
-        source := spec.base.keyFor role
-        target := .reachedBase target demand
-        origin := .automatic }
-      if spec.allowsUse stmtExcl proofExcl use then some use else none
-  let bodyDemand := if decl.bodyRole == `statement then UseDemand.statement else .complete
-  let uses := mkUses `statement .statement refs.type ++ mkUses decl.bodyRole bodyDemand refs.body
-  return uses
+    CoreM (Array SourceData.InferredUse) := do
+  let (type, body) ← search.infer spec.expandHelpers decl.name info
+  let mkUses (role : Name) (targets : Array (Name × RealizationBase)) :=
+    targets.filterMap fun (reached, target) =>
+      let hit : SourceData.InferredUse := { source := spec.base.keyFor role, owner := decl.name, target, reached }
+      if spec.allowsUse stmtExcl proofExcl hit.toUse then some hit else none
+  return mkUses `statement type ++ mkUses decl.bodyRole body
+
+structure Resolution where
+  inferred : Array SourceData.InferredUse
+  authored : Array AuthoredUse
+  planning : Array (RealizationKey × Context)
 
 /-- Resolve all sites together. Only inferred edges are canonicalized. An exclusion
 belongs to the site that declared it, even when another site uses the same label. -/
 private def Search.resolve (search : Search) (specs : Array SourceData.AutoDepSpec) :
-    CoreM (Array AuthoredUse × Array (RealizationKey × Context)) := do
+    CoreM Resolution := do
   let mut inferred := #[]
   let mut authored := #[]
   let mut planning := #[]
@@ -215,10 +216,10 @@ private def Search.resolve (search : Search) (specs : Array SourceData.AutoDepSp
       let key := spec.base.keyFor `proof
       if localUses.any (·.source == key) then
         planning := planning.push (key, ctx)
-  return (canonical inferred ++ authored, planning)
+  return { inferred := canonical inferred, authored, planning }
 
 abbrev SpecResolver := Array SourceData.AutoDepSpec →
-  CoreM (Array AuthoredUse × Array (RealizationKey × Context))
+  CoreM Resolution
 
 /-- Bind the associations once. No names or lookup results are saved in the environment. -/
 def makeResolver (env : Environment) (attachmentsFor : Name → Array RealizationBase) :
