@@ -97,7 +97,7 @@ Command modules are split by concern:
   `blueprint-api-types.mjs`, `blueprint-page-runtime.mjs`, and
   `blueprint-widget-host.mjs`
 - private runtime and VIR host modules under `VersoBlueprint/Commands/`
-  (`preview-runtime-{api,base,data,hydration}.mjs`,
+  (`preview-runtime-{base,data,hydration}.mjs`,
   `page-ui-vir.mjs`, `blueprint-{react-host,vir-client}.mjs`,
   `graph.mjs`, `graph-runtime-{core,id}.mjs`)
 
@@ -742,7 +742,7 @@ owners in [Workflow Sources Of Truth](#workflow-sources-of-truth).
 | Native typed body rendering | `Informal.PreviewBody.readChunk` (the `json-safe-v1` decoder for `encodeChunk`) and `Informal.PreviewBody.renderHtml`, behind `Graft.RenderContext.bodyHtml?` | grafts, Slides and tests | renders the same blocks as the browser with the native reference and math renderers; the HTML cache holds no copy |
 | Typed prose eligibility | `VersoBlueprint.PreviewBody.typedInlineExtensions` (module `VersoBlueprintRuntime.PreviewBody`), applied by `Informal.PreviewBody.resolveBlocks` | the generator; the VIR renderers dispatch on the same names | a body with any other extension keeps its rendered fragment |
 | Browser data chunks | `PageUi.PreviewData` owns one `ChunkCache` per store. `RecentChunks` in `VersoBlueprintRuntime/Chunk.lean` defines retention. | all surfaces in one page mount, including both inline portals | One pending request per filename and eight recently used decoded chunks per store. Each `PreviewData.forPortal` binds a Cast renderer to its own hover target. Disposal aborts the mount and drops the stores and renderers. |
-| Mounted page resources | `PageUi.DomScope` supplies the mount signal to listeners, VIR's `DomM.onSettled` and `AbortSignal.delay?` | Inline, template, relation and graph panels, chunk requests and React roots | The scope aborts callbacks before releasing resources, including after a failed setup. Each interaction can cancel its own pending hide through `PageUi.HideTimer`. Surface request tokens handle replacement and dismissal within a live page. JavaScript owns the longer document lifetime and preserves it across persisted navigation. |
+| Mounted page resources | `PageUi.DomScope` supplies the mount signal to listeners, VIR's `DomM.onSettled` and `AbortSignal.delay?` | Inline, template, relation and graph panels, chunk requests and React roots | The scope aborts callbacks before releasing resources, including after a failed setup. Each interaction can cancel its own pending hide through `PageUi.HideTimer`. Surface request tokens handle replacement and dismissal within a live page. `Commands/page-ui-vir.mjs` owns the longer document lifetime, including bootstrap and mount state. The program signal ends that lifetime on final page exit and preserves it across persisted navigation. |
 | Browser preview panel shell and current selection | `PageUi.Surface` and `PageUi.Placement` | Code summary, summary, inline, relation, slide and graph previews | Each surface owns one request generation from selection through React commit. Replacement, dismissal and teardown invalidate pending work. Bulk dismissal also reaches hidden pending surfaces. |
 | Anchored preview placement | `PageUi.PanelGeometry` follows the active anchor and panel through VIR's `UI.observeGeometry`. `VersoBlueprintRuntime.PopupPlacement` computes the fit. | Inline, template, relation and graph previews | Observation ends on replacement, docking, close or page abort. The graph toolbar uses CSS for its own legend and options. |
 | Interactive dismissal order | VIR's document stack via `UI.addDismissLayer` for `PageUi.PanelDismissal` and `UI.React.useDismiss` for Cast | Inline, template, relation and graph panels, toolbar popovers and Cast tooltips | One registration per open interaction. VIR owns key filtering, outside-event order and layer removal. Blueprint decides which triggers count as inside and where to return focus. |
@@ -1193,8 +1193,9 @@ That runtime boundary is now explicit:
   JavaScript.
 - `Slides/Assets.lean` owns slide CSS and the slide-specific ESM runtime
   entrypoint.
-- the `preview-runtime*` modules assemble the private stores and manage
-  fragment resolution, insertion and hydration.
+- `page-ui-vir.mjs` creates the site context and owns document startup.
+  The `preview-runtime-*` modules provide transport, hydration and diagnostics.
+  Lean selects and inserts preview content.
 - feature-specific browser behavior stays with the owning feature when the code
   is not meaningfully shared.
 
