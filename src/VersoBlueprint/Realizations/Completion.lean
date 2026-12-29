@@ -40,7 +40,7 @@ private def mapReferences (data : Layout.Snapshot α) (visit : α → Except Str
   return { data with requirements, uses }
 
 /-- Row numbers are local to this emission. They never enter a review binding. -/
-def Snapshot.pack (data : Snapshot) : Except String (Layout.Snapshot Nat) := do
+def Layout.Snapshot.pack (data : Frontier.Snapshot) : Except String (Layout.Snapshot Nat) := do
   let indices ← data.requirementIndices
   mapReferences data fun key => do
     let some i := indices[key]? | throw s!"no live requirement for {(toJson key).compress}"
@@ -48,14 +48,14 @@ def Snapshot.pack (data : Snapshot) : Except String (Layout.Snapshot Nat) := do
 
 /-- Resolve references while the complete table is available, before any
 filtering or presentation ordering. -/
-def unpack (data : Layout.Snapshot Nat) : Except String Snapshot :=
+def Layout.Snapshot.unpack (data : Layout.Snapshot Nat) : Except String Frontier.Snapshot :=
   mapReferences data fun i => do
     let some row := data.requirements[i]? | throw s!"invalid frontier requirement index {i}"
     return row.key
 
 /-- Off-site endpoints still participate in relations and slug allocation.
 Drop their document selections but retain the format for display. -/
-def Snapshot.restrictDocuments (data : Snapshot) (included : NameSet) : Snapshot :=
+def Layout.Snapshot.restrictDocuments (data : Frontier.Snapshot) (included : NameSet) : Frontier.Snapshot :=
   { data with realizations := data.realizations.map fun row =>
       if included.contains row.key.node then row else
         { row with documents := #[], externalFormat? := row.externalFormat? <|> row.documents[0]?.map (·.format) } }

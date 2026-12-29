@@ -47,16 +47,6 @@ def stagesForActions (actions : Array ActionRow) : NameMap String := Id.run do
 def Layout.Work.actionableStageMap (snapshot : Layout.Work α) : NameMap String :=
   stagesForActions snapshot.actions
 
-/-- A live key identifies exactly one row, in the order of this snapshot. -/
-def Layout.Work.requirementIndices (snapshot : Frontier.Work) :
-    Except String (Std.HashMap RequirementKey Nat) := do
-  let mut indices : Std.HashMap RequirementKey Nat := .emptyWithCapacity snapshot.requirements.size
-  for row in snapshot.requirements, i in [:snapshot.requirements.size] do
-    if indices.contains row.key then
-      throw s!"duplicate frontier requirement {(toJson row.key).compress}"
-    indices := indices.insert row.key i
-  return indices
-
 /-- Join actions to pending ordinary declaration rows and their exact anchors,
 including off-site rows. The registry has already evaluated prerequisite closure
 when assigning each status. -/

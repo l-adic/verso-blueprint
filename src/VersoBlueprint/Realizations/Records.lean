@@ -11,7 +11,10 @@ public import VersoBlueprint.Informal.RealizationDocuments
 public section
 
 /-! Project-wide records shared by live and saved-site readers. Identity,
-direct contract membership, prerequisites and current blockers are independent. -/
+direct contract membership, prerequisites and current blockers are independent.
+
+Projections expose the underlying `Layout` types. Define their methods in
+that namespace so dot notation also works on inferred array elements. -/
 
 namespace Informal.Frontier
 open Lean Realizations Translations Validation
@@ -21,8 +24,6 @@ inductive EdgePurpose where
   | validation
   deriving Inhabited, Repr, BEq, ToJson, FromJson
 
--- Projections expose the underlying Layout types. Define their methods in
--- that namespace so dot notation also works on inferred array elements.
 /-- Only references to live requirements vary between memory and file.
 Keys that can name retired blockers stay structural in both forms. -/
 structure Layout.Resolution (Ref : Type) where
@@ -279,6 +280,16 @@ structure Layout.Records (Ref : Type) where
   deriving Inhabited, Repr
 
 abbrev Records := Layout.Records RequirementKey
+
+/-- A live key identifies exactly one row in the ordered requirement table. -/
+def Layout.Records.requirementIndices (data : Layout.Records α) :
+    Except String (Std.HashMap RequirementKey Nat) := do
+  let mut indices : Std.HashMap RequirementKey Nat := .emptyWithCapacity data.requirements.size
+  for row in data.requirements, i in [:data.requirements.size] do
+    if indices.contains row.key then
+      throw s!"duplicate frontier requirement {(toJson row.key).compress}"
+    indices := indices.insert row.key i
+  return indices
 
 /-- Navigation has exact actions, but the requested judgments have not been selected. -/
 structure Layout.Work (Ref : Type) extends Layout.Records Ref where

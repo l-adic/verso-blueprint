@@ -974,7 +974,7 @@ def File.encode (file : File) : Except String Json := do
 instance : FromJson File where
   fromJson? json := do
     let file : StoredFile ← fromJson? json
-    return { toContents := file.toContents, frontier := ← Frontier.unpack file.frontier }
+    return { toContents := file.toContents, frontier := ← file.frontier.unpack }
 
 /-
 Rendered-fragment cache paired with the semantic preview manifest.
