@@ -572,6 +572,11 @@ targets fail during encoding. The Lean reader resolves these references when
 decoding the file and rejects out-of-range indices. Lean queries, review
 bindings and CLI actions continue to use semantic keys.
 
+In Lean, `Frontier.Work` and `Frontier.Records` name the key-based types.
+Their inherited methods live in `Frontier.Layout` so field notation also
+works on `Frontier.Snapshot`. Use the key-based names in consumers.
+The generated schema describes `PreviewManifest.StoredFile` instead.
+
 ## Rendering source-backed previews
 
 Generator-side Lean callers can configure source-backed external-markup cache

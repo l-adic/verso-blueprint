@@ -21,6 +21,8 @@ inductive EdgePurpose where
   | validation
   deriving Inhabited, Repr, BEq, ToJson, FromJson
 
+-- Projections expose the underlying Layout types. Define their methods in
+-- that namespace so dot notation also works on inferred array elements.
 /-- Only references to live requirements vary between memory and file.
 Keys that can name retired blockers stay structural in both forms. -/
 structure Layout.Resolution (Ref : Type) where
@@ -56,7 +58,7 @@ structure Layout.UseEdge (Ref : Type) where
 abbrev UseEdge := Layout.UseEdge RequirementKey
 
 /-- A citation names a node in the edition of the gated target. -/
-def UseEdge.citationDestination (edge : UseEdge) (target : RealizationKey) : RealizationBase :=
+def Layout.UseEdge.citationDestination (edge : Layout.UseEdge α) (target : RealizationKey) : RealizationBase :=
   { target.base with node := edge.authoredSelector.node }
 
 inductive Action where

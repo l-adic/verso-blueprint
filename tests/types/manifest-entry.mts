@@ -133,7 +133,7 @@ const manifestFile: BlueprintManifestFile = {
   frontier: {
     uses: [{
       source: proseKey, authoredSelector: { bare: { label: leanKey.node, demand: "complete" } },
-      selectedTargets: [leanKey], edgePurpose: "citation", resolutionOutcome: { requirements: [], diagnostic: null },
+      selectedTargets: [leanKey], edgePurpose: "citation", resolutionOutcome: { requirements: [0], diagnostic: null },
       origin: "manual", intent: "regular", defaultVisible: true, ordinaryNative: false,
       citationChecks: [{
         target: leanKey, status: "pending",
@@ -148,7 +148,11 @@ const manifestFile: BlueprintManifestFile = {
     requirements: [{
       contract: { check: { validator: "check" } }, localStatus: "pending", issues: [], evidence: [], blockedBy: [],
       key: { subject: { realization: { key: leanKey } }, name: "coverage" },
-      prerequisites: [], status: "pending", ordinaryNative: false,
+      prerequisites: [1], status: "pending", ordinaryNative: false,
+    }, {
+      contract: { check: { validator: "check" } }, localStatus: "complete", issues: [], evidence: [], blockedBy: [],
+      key: { subject: { realization: { key: leanKey } }, name: "premise" },
+      prerequisites: [], status: "complete", ordinaryNative: false,
     }],
     relations: [realizedLink, {
       ...realizedLink,

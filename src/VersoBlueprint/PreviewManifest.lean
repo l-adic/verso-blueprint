@@ -955,6 +955,7 @@ deriving Inhabited, Repr
 
 /-- In memory all references have their semantic keys. -/
 structure File extends Contents where
+  /-- All captured rows with structural keys, including off-site helpers. -/
   frontier : Informal.Frontier.Snapshot := default
 deriving Inhabited, Repr
 
@@ -964,8 +965,11 @@ structure StoredFile extends Contents where
   frontier : Informal.Frontier.Layout.Snapshot Nat := default
 deriving Inhabited, Repr, ToJson, FromJson
 
+/-- Encode the site or dump, rejecting missing or ambiguous live references
+before the writer creates any files. -/
 def File.encode (file : File) : Except String Json := do
-  return toJson ({ toContents := file.toContents, frontier := ← file.frontier.pack } : StoredFile)
+  let frontier ← file.frontier.pack.mapError (s!"Blueprint manifest: {·}")
+  return toJson ({ toContents := file.toContents, frontier } : StoredFile)
 
 instance : FromJson File where
   fromJson? json := do
@@ -1858,8 +1862,18 @@ open _root_.Lean Elab Command Term Meta
 
 private structure SchemaState where
   fieldSources? : Option (Array (Name × String × Name)) := none
-  seen : Std.HashSet Name := {}
+  seen : Std.HashMap Name Expr := {}
   defs : Array (String × Json) := #[]
+
+/-- Every schema definition has one name. A second instantiation of a
+polymorphic record needs its own definition before it can enter the file. -/
+private def firstSchemaUse (name : Name) (ty : Expr) : StateT SchemaState MetaM Bool := do
+  if let some previous := (← get).seen[name]? then
+    unless ← Meta.isDefEq previous ty do
+      throwError "Manifest schema name {name} has two types: {previous} and {ty}"
+    return false
+  modify fun st => { st with seen := st.seen.insert name ty }
+  return true
 
 private def jsonSchemaRef (name : Name) : Json :=
   Json.mkObj [("$ref", Json.str s!"#/$defs/{name}")]
@@ -1908,8 +1922,8 @@ private partial def popupWireSchema (model : Vir.Interface.InterfaceType) :
       return (field.name, ← popupWireSchema field.type)
     let schema := requiredObjectSchema fields
     if name == ``VersoBlueprint.ChunkLocator then
-      unless (← get).seen.contains name do
-        modify fun st => { st with seen := st.seen.insert name, defs := st.defs.push (name.toString, schema) }
+      if ← firstSchemaUse name (mkConst name) then
+        modify fun st => { st with defs := st.defs.push (name.toString, schema) }
       return jsonSchemaRef name
     return schema
   | .customInductive name _ constructors =>
@@ -1991,18 +2005,15 @@ private partial def schemaForType (ty : Expr) : StateT SchemaState MetaM Json :=
       let name := ``VersoBlueprint.DeclSnippet.DeclPopupItem
       unless ← Meta.isDefEq ty (mkConst name) do
         throwError "Only declaration rows with snippet locators can appear in the manifest"
-      unless (← get).seen.contains name do
+      if ← firstSchemaUse name ty then
         let model ← match ← Vir.Interface.interfaceType ty with
           | .ok model => pure model
           | .error err => throwError err.toMessageData
         let schema ← popupWireSchema model
-        modify fun st => { st with seen := st.seen.insert name, defs := st.defs.push (name.toString, schema) }
+        modify fun st => { st with defs := st.defs.push (name.toString, schema) }
       return jsonSchemaRef name
   | .const name _ =>
-      let st ← get
-      if st.seen.contains name then
-        return jsonSchemaRef name
-      modify fun st => { st with seen := st.seen.insert name }
+      unless ← firstSchemaUse name ty do return jsonSchemaRef name
       let env ← getEnv
       if isStructure env name then
         let mut properties : List (String × Json) := []
