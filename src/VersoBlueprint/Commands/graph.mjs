@@ -192,7 +192,7 @@ export async function createGraphBlock(graphData, options) {
     legendBody.appendChild(createLegendSection(doc, legend));
   }
   legendPopover.appendChild(legendBody);
-  block.appendChild(legendPopover);
+  controls.appendChild(legendPopover);
 
   const optionsPopover = createEl(doc, "div", { id: graphOptionsPanelId, class: "bp_graph_options_popover", hidden: true });
   const optionsHeader = createEl(doc, "div", { class: "bp_graph_options_popover_header" });
@@ -241,7 +241,7 @@ export async function createGraphBlock(graphData, options) {
   appendSelectOption(doc, previewPlacementSelect, "anchored", "Near node", previewPlacement === "anchored");
   optionsBody.appendChild(previewPlacementSelect);
   optionsPopover.appendChild(optionsBody);
-  block.appendChild(optionsPopover);
+  controls.appendChild(optionsPopover);
 
   const canvas = createEl(doc, "div", {
     class: "bp_graph_canvas",
@@ -466,12 +466,9 @@ function bindGraphPopover(previewUtils, graphBlock, buttonSelector, panelSelecto
     ? popoverPanel.querySelector(closeSelector)
     : null;
   return previewUtils.bindAnchoredPopover({
-    root: graphBlock,
     trigger: triggerButton,
     panel: popoverPanel,
-    close: popoverClose,
-    offset: 8,
-    responsive: true
+    close: popoverClose
   });
 }
 

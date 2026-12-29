@@ -189,7 +189,6 @@ private structure RelationView where
 
 private structure RelationCtx where
   typed : TypedPreviews
-  tracker : PlacementTracker
   registry : DismissRegistry
   panelCounterRef : RuntimeRef Nat
   tablesRef : RuntimeRef RelationTables
@@ -352,7 +351,7 @@ private def RelationCtx.buildView (ctx : RelationCtx) : DomM (Option RelationVie
 
   ctx.typed.bridge.hydrate.callVoid panel (← JsValue.ofBool false)
 
-  let some surface ← createPreviewSurface ctx.typed.bridge ctx.tracker ctx.registry panel
+  let some surface ← createPreviewSurface ctx.typed.bridge ctx.registry panel
       (titleSelector := ".bp_relation_preview_title")
       (headerLabelSelector := ".bp_relation_preview_label")
       (bodySelector := ".bp_relation_preview_body")
@@ -429,7 +428,7 @@ private def RelationCtx.handleClick (ctx : RelationCtx) (detail : Float) : DomM 
         RelationCtx.focusPopup v
 
 private def createRelationInstance
-    (typed : TypedPreviews) (tracker : PlacementTracker) (registry : DismissRegistry)
+    (typed : TypedPreviews) (registry : DismissRegistry)
     (panelCounterRef : RuntimeRef Nat)
     (tablesRef : RuntimeRef RelationTables)
     (wrap chip : Element) : DomM RelationCtx := do
@@ -438,7 +437,7 @@ private def createRelationInstance
   let inSlide := (← closestEl wrap ".bp_slide_node").isSome
   let loadingHtml := previewMessageHtml "loading" "Loading preview" ""
   let ctx : RelationCtx := {
-    typed, tracker, registry, panelCounterRef, tablesRef, wrap, chip
+    typed, registry, panelCounterRef, tablesRef, wrap, chip
     configuredMode, inSlide, loadingHtml
     stateRef := ← RuntimeRef.new {}
     viewRef := ← RuntimeRef.new none
@@ -451,7 +450,7 @@ private def createRelationInstance
   return ctx
 
 def mountRelationPanels
-    (typed : TypedPreviews) (tracker : PlacementTracker) (registry : DismissRegistry) :
+    (typed : TypedPreviews) (registry : DismissRegistry) :
     DomM Unit := do
   let doc ← Document.current
   let panelCounterRef ← RuntimeRef.new (0 : Nat)
@@ -463,7 +462,7 @@ def mountRelationPanels
       if ← Js.strictEqual inst.wrap wrap then
         return inst
     setAttr wrap "data-bp-bound" "1"
-    let inst ← createRelationInstance typed tracker registry panelCounterRef tablesRef wrap chip
+    let inst ← createRelationInstance typed registry panelCounterRef tablesRef wrap chip
     instancesRef.modify (·.push inst)
     return inst
 
