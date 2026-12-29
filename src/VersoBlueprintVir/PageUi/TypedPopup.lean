@@ -66,7 +66,7 @@ private def readRows (entry : Js.Any) : DomM (Option (Array Panel)) := do
 
 /-- Read group members from the same ready manifest, applying only the occurrence
 differences. A malformed member fails the whole preview. -/
-private def groupPanels? (bridge : HostBridge) (entry : Js.Any) : DomM (Option (Array Panel)) := do
+private def groupPanels? (entries : Js.Array Js.Any) (entry : Js.Any) : DomM (Option (Array Panel)) := do
   let some rawKeys ← jsFieldOpt entry "leanCodePreviewKeys" | return none
   let some keys ← jsAsArray? rawKeys | return none
   let mut overrides := #[]
@@ -79,7 +79,7 @@ private def groupPanels? (bridge : HostBridge) (entry : Js.Any) : DomM (Option (
       overrides := overrides.push (← jsAsString key, row)
   let keys ← liftM ((← keys.toLeanArray).mapM jsAsString)
   let member? (key : String) : DomM (Option (EntryKind × Js.Any)) := do
-    let member ← bridge.manifestEntry.call (← jsStr key)
+    let some member ← Manifest.entry? entries key | return none
     let some kind ← Manifest.readEntryKind? member | return none
     return some (kind, member)
   let panel (key : String) (kind : EntryKind) (member : Js.Any) : DomM (Except String Panel) := do
@@ -111,26 +111,27 @@ structure PreviewData where
   bridge : HostBridge
   private snippets : ChunkCache ManualDeclChunk
   private bodies : ChunkCache ManualBodyChunk
-  private docstringTarget? : String → RuntimeM (Option Informal.HoverRender.InlinePreviewTarget)
+  private docstringTarget? : Js.Array Js.Any → String → RuntimeM (Option Informal.HoverRender.InlinePreviewTarget)
 
 /-- A Cast highlighter belongs to one fixed portal. Keep its target and state
 together so a panel cannot accidentally reuse another panel's renderer. -/
 structure TypedPreviews extends PreviewData where
   private mk ::
-  private renderer : Js.Any → Lean.Vir.React.ReactM CastRenderState
+  private renderer : Js.Array Js.Any → Js.Any → Lean.Vir.React.ReactM CastRenderState
 
 def PreviewData.forPortal (page : PreviewData) (target? : Option Element) : DomM TypedPreviews := do
   let state ← RuntimeRef.new none
   page.bridge.scope.addDisposer (state.set none)
   return { toPreviewData := page
-           renderer := fun math => CastRenderState.getOrCreate state math target? page.docstringTarget? }
+           renderer := fun rows math =>
+             CastRenderState.getOrCreate state math target? (page.docstringTarget? rows) }
 
 def TypedPreviews.create (bridge : HostBridge) : DomM TypedPreviews := do
   let page : PreviewData := {
     bridge
     snippets := ← ChunkCache.create bridge VersoBlueprint.declSnippetStore decodeDeclChunk
     bodies := ← ChunkCache.create bridge VersoBlueprint.previewBodyStore decodeBodyChunk
-    docstringTarget? := ← Manifest.docstringTargets bridge
+    docstringTarget? := ← Manifest.docstringTargets bridge.scope
   }
   page.forPortal none
 
@@ -150,9 +151,8 @@ private def requestRow (page : PreviewData) (item : Panel) :
       let snippet ← chunk.record? loc.recordKey
       return .snippet (chunk.exports, snippet) badge origin
   | .inr key =>
-    Request.start page.bridge (← page.bridge.loadFragment.call (← jsStr key)) fun raw => do
-      let html ← jsStringFieldD raw "html" ""
-      return if html.isEmpty then none else some (.inlineCode (.inr html))
+    Request.start page.bridge (← page.bridge.loadFragments.call) fun rows => do
+      return (← Manifest.fragment? rows key).map fun html => .inlineCode (.inr html)
 
 /-- Start all requests together, then read typed results in panel order.
 A missing member fails the group instead of displaying a partial list. -/
@@ -241,21 +241,20 @@ def TypedPreviews.resolve
     let detail := s!"Could not load {lookupKey}. Retry or rebuild the site."
     showHtml (previewMessageHtml "error" s!"Preview {store} unavailable."
       (if message.isEmpty then detail else s!"{detail} {message}")) title
-  let key ← jsStr lookupKey
-  discard <| bridge.scope.onSettled (← bridge.loadManifestEntry.call key)
-    (onFulfilled := fun entry => do
+  discard <| bridge.scope.onSettled (← bridge.loadManifest.call)
+    (onFulfilled := fun entries => do
       if !(← isCurrent) then return ()
-      if !(← jsIsPresent entry) then
+      let some entry ← Manifest.entry? entries lookupKey |
         return ← showHtml (missingEntryHtml "manifest" lookupKey) ""
       let title := Informal.BrowserString.trim (← jsStringField entry "title")
       let render (view : CastRenderState → Lean.Vir.React.ReactM Lean.Vir.React.Node) : DomM Unit := do
         if !(← isCurrent) then return ()
         let mathFn ← resolveMathComponent bridge
         let node := do
-          view (← previews.renderer mathFn)
+          view (← previews.renderer entries mathFn)
         display (.inl (← Lean.Vir.React.ReactM.run (← withPreviewHydrators bridge isCurrent node onCommitted))) title
       let group ← jsBoolField entry "codeOnlyPreview"
-      let some items ← (if group then groupPanels? bridge entry else readRows entry)
+      let some items ← (if group then groupPanels? entries entry else readRows entry)
         | return ← showHtml "" title
       if !items.isEmpty then
         return ← whenReactHostReady bridge isCurrent (onFail := showHtml "" title) do
@@ -267,11 +266,10 @@ def TypedPreviews.resolve
           withRequests bridge isCurrent #[← requestBody page loc] fun
             | some #[blocks] => render fun cast => cast.renderBlocks blocks
             | _ => showHtml "" title
-      discard <| bridge.scope.onSettled (← bridge.loadFragment.call key)
+      discard <| bridge.scope.onSettled (← bridge.loadFragments.call)
         (onFulfilled := fun result => do
           if !(← isCurrent) then return ()
-          let html ← jsStringFieldD result "html" ""
-          if !html.isEmpty then return ← showHtml html title
+          if let some html ← Manifest.fragment? result lookupKey then return ← showHtml html title
           if (← Manifest.readEntryKind? entry) == some .externalMarkup then
             if !showBodyless then return ()
             return ← showHtml (previewMessageHtml "info" "Preview body unavailable."

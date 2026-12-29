@@ -26,13 +26,34 @@ def readEntryKind? (entry : Js.Any) : RuntimeM (Option EntryKind) := do
   let some raw ← jsFieldOpt entry "targetKind" | return none
   return (← Js.decode? (α := EntryKind) raw).toOption
 
+/-- Search the generated arrays in place. Compare Lean strings as at generation:
+JavaScript's UTF-16 order differs for supplementary characters. -/
+def entry? (rows : Js.Array Js.Any) (key : String) : RuntimeM (Option Js.Any) := do
+  let mut lo := 0
+  let mut hi := (← rows.length).toUInt64.toNat
+  for _ in [:hi] do
+    if lo ≥ hi then break
+    let mid := (lo + hi) / 2
+    let row ← rows.get mid.toFloat
+    match compare (← jsStringField row "key") key with
+    | .eq => return some row
+    | .lt => lo := mid + 1
+    | .gt => hi := mid
+  return none
+
+def fragment? (rows : Js.Array Js.Any) (key : String) : RuntimeM (Option String) := do
+  let some row ← entry? rows key | return none
+  let html ← jsStringField row "html"
+  return if Informal.BrowserString.isBlank html then none else some html
+
 /-- Compiled references and manifest labels both use the canonical `Name`
 spelling. Index only the defaults selected by the generator. Define own data
 properties so labels such as `__proto__` work like every other name. -/
 private def indexDefaults (rows : Js.Array Js.Any) : RuntimeM Js.Object := do
   let index ← Js.Object.empty
   let labelKey ← jsStr "label"
-  for entry in ← rows.toLeanArray do
+  for i in [:(← rows.length).toUInt64.toNat] do
+    let entry ← rows.get i.toFloat
     unless ← jsBoolField entry "defaultPreview" do continue
     let some label ← Js.cast? (target := Js.String) (← Js.Object.get entry labelKey) | continue
     (Js.Object.Key.ofJs label).set index entry
@@ -41,15 +62,15 @@ private def indexDefaults (rows : Js.Array Js.Any) : RuntimeM Js.Object := do
 /-- Only declaration docstrings arrive before the site has selected its
 defaults. Resolve those labels when Cast renders them, sharing the index
 across portals. Direct-key previews never build it. -/
-def docstringTargets (bridge : HostBridge) :
-    Browser.DomM (String → RuntimeM (Option InlinePreviewTarget)) := do
+def docstringTargets (scope : DomScope) :
+    Browser.DomM (Js.Array Js.Any → String → RuntimeM (Option InlinePreviewTarget)) := do
   let cache ← RuntimeRef.new (none : Option Js.Object)
-  bridge.scope.addDisposer (cache.set none)
-  return fun label => do
+  scope.addDisposer (cache.set none)
+  return fun rows label => do
     let index ← match ← cache.get with
       | some index => pure index
       | none => do
-        let index ← indexDefaults (← bridge.manifestEntries.call)
+        let index ← indexDefaults rows
         cache.set (some index)
         pure index
     let name ← jsStr label

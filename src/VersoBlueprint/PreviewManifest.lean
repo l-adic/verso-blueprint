@@ -650,14 +650,10 @@ def manifestRegenerationHint : String :=
 
 def graphCoreModuleFilename : String := "blueprint-graph-core.mjs"
 
-def previewCoreModuleFilename : String := "blueprint-preview-core.mjs"
-
 def previewRuntimeModuleDirname : String := "Commands"
 
 -- Keep this module rebuilt when the bundled browser modules change.
 private def graphCoreModuleMjs : String := include_str "blueprint-graph-core.mjs"
-
-private def previewCoreModuleMjs : String := include_str "blueprint-preview-core.mjs"
 
 private def pageRuntimeModuleMjs : String := include_str "blueprint-page-runtime.mjs"
 
@@ -720,7 +716,6 @@ private def writePreviewRuntimeModules (dataDir : System.FilePath) : IO Unit := 
 public def writeBlueprintRuntimeModules (dataDir : System.FilePath) : IO Unit := do
   IO.FS.createDirAll dataDir
   IO.FS.writeFile (dataDir / graphCoreModuleFilename) graphCoreModuleMjs
-  IO.FS.writeFile (dataDir / previewCoreModuleFilename) previewCoreModuleMjs
   writePageRuntimeModules dataDir
   writePreviewRuntimeModules dataDir
   let site ← IO.ofExcept <|
@@ -929,7 +924,8 @@ structure File where
   vbpInternalSchemaVersion : Nat := manifestInternalSchemaVersion
   /--
   Semantic manifest entries keyed by `PreviewCache`, `externalMarkupEntryKey`,
-  Lean preview key, or citation key.
+  Lean preview key, or citation key. Strictly increasing in Lean string order
+  for direct lookup by the page runtime.
   -/
   previews : Array Entry := #[]
   /-- Groups referenced by node parent links, in first appearance order. -/
@@ -982,13 +978,12 @@ structure Entry where
   html : String
 deriving Inhabited, Repr, ToJson, FromJson
 
-/-- Whether this record has a nonblank rendered body, as the browser decoder requires of
-every present `html`. -/
+/-- Whether this record supplies a rendered body to the page runtime. -/
 def Entry.hasBody (entry : Entry) : Bool :=
   !PreviewResources.textIsBlank entry.html
 
 structure File where
-  /-- Opaque rendered fragments keyed by preview/cache entry key. -/
+  /-- Opaque rendered fragments in the same strict key order as the manifest. -/
   entries : Array Entry := #[]
   /-- Verso hover payloads referenced by the rendered fragments. -/
   hoverDocs : Array HoverDoc := #[]
@@ -2850,6 +2845,19 @@ private def validateSourceRefs
               if range.validationErrors.isEmpty then
                 validateTextSpan logError projectRoot key document range
 
+/-- Put generated preview rows in the lookup order used by VIR. Check identities
+once at generation so a browser can search either array without indexing it. -/
+def sortPreviewRows (key : α → String) (rows : Array α) : Except String (Array α) := do
+  let rows := rows.qsort fun a b => key a < key b
+  let mut previous := ""
+  for row in rows do
+    let current := key row
+    if current.isEmpty || BrowserString.trim current != current then
+      throw s!"Invalid Blueprint preview key '{current}'"
+    if previous == current then throw s!"Duplicate Blueprint preview key '{current}'"
+    previous := current
+  return rows
+
 /--
 Build the semantic Blueprint manifest and rendered-fragment cache from a
 completed Manual traversal state.
@@ -2896,8 +2904,10 @@ def buildPreviewDataFiles
   let (siteNodes, hoverState) ← withTimedBuildProgress verbose "building node previews" <|
     buildSiteNodes impls logError workspaceRoot state snippets inputs codeEntries externalMarkupConfig hoverState
   let siteEntries := siteNodes.flatMap SiteNode.entries
-  let previews := (siteEntries.map (·.1) ++ leanCodePreviews ++ citationPreviews).qsort (fun a b => a.key < b.key)
-  let htmlEntries := (siteEntries.filterMap (·.2) ++ leanCodeHtml ++ citationHtml).qsort (fun a b => a.key < b.key)
+  let previews ← IO.ofExcept <| sortPreviewRows (·.key)
+    (siteEntries.map (·.1) ++ leanCodePreviews ++ citationPreviews)
+  let htmlEntries ← IO.ofExcept <| sortPreviewRows (·.key)
+    (siteEntries.filterMap (·.2) ++ leanCodeHtml ++ citationHtml)
   let overview {α : Type} [FromJson α] (name : Name) (fallback : α) : IO α := do
     if (state.getDomainObject? TraversalIndex.RenderOverviews.spec.name name.toString).isNone then
       return fallback
