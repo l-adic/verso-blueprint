@@ -1562,7 +1562,7 @@ private def checkSharedDestination (file : PreviewManifest.File) (encoded : Stri
       check (modelJson snapshot.model == reader0)
         s!"[{k} blocks] widget disk snapshot differs from the 0-block project"
       let path := tmpDir / s!"manifest-{k}.json"
-      let json := toJson manifest
+      let json ← IO.ofExcept manifest.encode
       check (!(json.getObjVal? "graphs").isOk) s!"[{k} blocks] manifest duplicated a graph"
       let encoded := json.compress
       IO.FS.writeFile path encoded

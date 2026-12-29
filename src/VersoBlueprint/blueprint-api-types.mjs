@@ -266,7 +266,7 @@
  * @typedef {Object} BlueprintRealizationRequirement
  * @property {BlueprintFrontierRequirementKey} key
  * @property {BlueprintContract} contract
- * @property {BlueprintFrontierRequirementKey[]} prerequisites
+ * @property {number[]} prerequisites Zero-based indices into this frontier’s requirements.
  * @property {BlueprintFrontierStatus} status
  * @property {BlueprintFrontierStatus} localStatus
  * @property {BlueprintFrontierRequirementKey[]} blockedBy Current causes, including retired checks.
@@ -436,7 +436,7 @@
  * @property {BlueprintFrontierSelector} authoredSelector Recorded target selection.
  * @property {BlueprintFrontierKey[]} selectedTargets Exact resolved or predicted destinations.
  * @property {"citation" | "validation"} edgePurpose Role of this incidence in the frontier.
- * @property {{requirements: BlueprintFrontierRequirementKey[], diagnostic: BlueprintFrontierDiagnostic | null}} resolutionOutcome Selected checks and any scoped failure.
+ * @property {{requirements: number[], diagnostic: BlueprintFrontierDiagnostic | null}} resolutionOutcome Selected indices into this frontier’s requirements and any scoped failure.
  * @property {"manual" | "automatic"} origin Authoring authority.
  * @property {"regular" | "technical" | "auxiliary"} intent Dependency intent.
  * @property {boolean} defaultVisible Whether this source is selected for concept-level navigation.
@@ -463,7 +463,7 @@
  *
  * @typedef {Object} BlueprintManifestFile
  * @property {BlueprintProgress | null} completion Progress across the entire blueprint.
- * @property {45} vbpInternalSchemaVersion Internal generated-data schema marker.
+ * @property {46} vbpInternalSchemaVersion Internal generated-data schema marker.
  * @property {BlueprintFrontierSnapshot} frontier Exact captured dependencies and readiness.
  * @property {BlueprintManifestNode[]} nodes Included Blueprint node rows, one per label.
  * @property {BlueprintManifestEntry[]} previews Keyed semantic preview entries.

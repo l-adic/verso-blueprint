@@ -486,7 +486,7 @@ When neither facet has a resource, `primaryKey` is null and `bodyless` supplies
 the occurrence metadata and canonical link. The node still participates in
 status, counts and the work queue.
 
-The internal manifest schema is version 45. Lean/VBP manifest readers check the
+The internal manifest schema is version 46. Lean/VBP manifest readers check the
 `vbpInternalSchemaVersion` marker. Rebuild generated sites with
 `lake exe vbp build` when migrating across versions.
 
@@ -553,7 +553,24 @@ graph (`key`, `prerequisites`, `status`, and `ordinaryNative`), relation records
 (each owning independent `coverageResult` and `correspondenceResult` judgments),
 and typed `actions` with exact anchors. See
 [CLI Query and Frontier Reference](cli-query.md#frontier-backlog-and-diagnostics-wire-contract)
-for the wire contract and `vbp query frontier` behavior.
+for the CLI contract and `vbp query frontier` behavior.
+
+The file stores a full key in each `frontier.requirements` row. Two lists
+refer to these rows by zero-based index, preserving order and multiplicity.
+
+- `frontier.requirements[].prerequisites`
+- `frontier.uses[].resolutionOutcome.requirements`
+
+For example, `[2, 0]` selects the third row followed by the first. Resolve
+indices against the complete table before filtering or sorting. A new build
+can assign different positions to the same keys. Blockers (`blockedBy`) keep
+their full keys because some name retired checks with no row.
+
+Use `PreviewManifest.File.encode` to produce the same JSON as the site writer
+and manifest dump. It returns `Except String Json` so ambiguous or missing
+targets fail during encoding. The Lean reader resolves these references when
+decoding the file and rejects out-of-range indices. Lean queries, review
+bindings and CLI actions continue to use semantic keys.
 
 ## Rendering source-backed previews
 

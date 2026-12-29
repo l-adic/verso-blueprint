@@ -641,7 +641,7 @@ def manifestFilename : String := "blueprint-manifest.json"
 def htmlCacheFilename : String := "blueprint-html-cache.json"
 
 /-- Internal format marker for generated manifests. -/
-def manifestInternalSchemaVersion : Nat := 45
+def manifestInternalSchemaVersion : Nat := 46
 
 def manifestInternalSchemaVersionField : String := "vbpInternalSchemaVersion"
 
@@ -922,13 +922,12 @@ structure NodeRow where
   completion : Option Realizations.Assessment.Completion.Counts := none
   deriving Inhabited, Repr, ToJson, FromJson
 
-structure File where
+/-- Fields independent of the representation of frontier references. -/
+structure Contents where
   /-- Included Blueprint labels, independent of graph blocks and preview multiplicity. -/
   nodes : Array NodeRow := #[]
   /-- Progress across the entire blueprint, including off-site requests. -/
   completion : Option Realizations.Assessment.Completion.Progress := none
-  /-- Exact captured frontier, including helpers without a rendered row. -/
-  frontier : Informal.Frontier.Snapshot := default
   /--
   Internal generated-data schema marker for VBP tooling; not part of the public
   interface.
@@ -952,7 +951,26 @@ structure File where
   sourceDocuments : Array Informal.Source.Document := #[]
   /-- Project-wide TeX macro prelude shared by math formulas in this site. -/
   texPrelude : String := ""
+deriving Inhabited, Repr
+
+/-- In memory all references have their semantic keys. -/
+structure File extends Contents where
+  frontier : Informal.Frontier.Snapshot := default
+deriving Inhabited, Repr
+
+/-- Only the persisted file uses row numbers. It also determines the schema. -/
+structure StoredFile extends Contents where
+  /-- Exact captured frontier, including helpers without a rendered row. -/
+  frontier : Informal.Frontier.Layout.Snapshot Nat := default
 deriving Inhabited, Repr, ToJson, FromJson
+
+def File.encode (file : File) : Except String Json := do
+  return toJson ({ toContents := file.toContents, frontier := ← file.frontier.pack } : StoredFile)
+
+instance : FromJson File where
+  fromJson? json := do
+    let file : StoredFile ← fromJson? json
+    return { toContents := file.toContents, frontier := ← Frontier.unpack file.frontier }
 
 /-
 Rendered-fragment cache paired with the semantic preview manifest.
@@ -1846,9 +1864,11 @@ private structure SchemaState where
 private def jsonSchemaRef (name : Name) : Json :=
   Json.mkObj [("$ref", Json.str s!"#/$defs/{name}")]
 
-private def fieldType (fieldName : Name) : MetaM Expr := do
-  let info ← getConstInfo fieldName
-  Meta.forallTelescopeReducing info.type fun _ body => pure body
+/-- Project from the actual record so inherited and polymorphic fields
+use the arguments selected by the stored representation. -/
+private def fieldType (record : Expr) (field : Name) : MetaM Expr :=
+  withLocalDeclD `row record fun row => do
+    inferType (← mkProjection row field)
 
 private def docSummary (docs : String) : String :=
   match docs.trimAscii.toString.splitOn "\n\n" with
@@ -1998,7 +2018,7 @@ private partial def schemaForType (ty : Expr) : StateT SchemaState MetaM Json :=
           let (isOptional, keyTerm) ← Lean.Elab.Deriving.FromToJson.mkJsonField field
           let some key := keyTerm.raw.isStrLit?
             | throwError "Invalid JSON key for schema field {name}.{field}"
-          let ty ← Meta.whnf (← fieldType projection)
+          let ty ← Meta.whnf (← fieldType ty field)
           let ty := if isOptional && ty.isAppOf ``Option then ty.appArg! else ty
           let schema ← schemaForType ty
           let docs? ← findDocString? env projection
@@ -2079,7 +2099,7 @@ private partial def schemaForType (ty : Expr) : StateT SchemaState MetaM Json :=
 Each row names the wire structure, JSON key and originating Lean projection.
 Custom codecs and constructor payloads are outside this inventory. -/
 def schemaFieldSources : MetaM (Array (Name × String × Name)) := do
-  let (_, st) ← (schemaForType (mkConst ``File)).run { fieldSources? := some #[] }
+  let (_, st) ← (schemaForType (mkConst ``StoredFile)).run { fieldSources? := some #[] }
   return st.fieldSources?.getD #[]
 
 end Informal.PreviewManifest
@@ -2108,12 +2128,11 @@ open _root_.Lean Elab Command Term Meta
 
 @[term_elab previewManifestSchema]
 def elabPreviewManifestSchema : TermElab := fun _ _ => withoutExporting do
-  let rootTy := Lean.mkConst ``Informal.PreviewManifest.File
-  let (_rootRef, st) ← Meta.liftMetaM <| (schemaForType rootTy).run {}
+  let rootTy := Lean.mkConst ``Informal.PreviewManifest.StoredFile
+  let (rootRef, st) ← Meta.liftMetaM <| (schemaForType rootTy).run {}
   let defs := st.defs.qsort (fun a b => a.1 < b.1)
-  let schema : Json := Json.mkObj [
+  let schema := rootRef.mergeObj <| Json.mkObj [
     ("$schema", Json.str "https://json-schema.org/draft/2020-12/schema"),
-    ("$ref", Json.str s!"#/$defs/{``Informal.PreviewManifest.File}"),
     ("$defs", Json.mkObj defs.toList)
   ]
   let schemaText := schema.render.pretty 80
@@ -2990,7 +3009,7 @@ def buildPreviewDataFiles
   pure { manifest, graphs, htmlCache, declSnippetChunks, bodyChunks, documentChunks }
 
 private def dumpPreviewDataJson
-    (select : Files → Json)
+    (select : Files → Except String Json)
     (text : Part Manual)
     (extensionImpls : ExtensionImpls)
     (cfg : RenderConfig)
@@ -3010,14 +3029,15 @@ private def dumpPreviewDataJson
   if let .error err := files.manifest.validateNodes then
     logError s!"Invalid Blueprint manifest: {err}"
     return 1
-  IO.println <| jsonPretty <| select files
+  IO.println <| jsonPretty (← IO.ofExcept (select files))
   if (← errorCount.get) == 0 then pure 0 else pure 1
 
 /-- Write the preview data files into a fresh site data directory: the manifest, the HTML
 cache, and the chunks of each store they refer to. -/
 def Files.writeTo (files : Files) (dataDir : System.FilePath) : IO Unit := do
+  let manifest ← IO.ofExcept files.manifest.encode
   IO.FS.createDirAll dataDir
-  IO.FS.writeFile (dataDir / manifestFilename) (toJson files.manifest).compress
+  IO.FS.writeFile (dataDir / manifestFilename) manifest.compress
   IO.FS.writeFile (dataDir / htmlCacheFilename) (toJson files.htmlCache).compress
   let snippets := files.declSnippetChunks.map fun chunk => (chunk.chunkName, chunk.json)
   let packed (chunks : Array VersoBlueprint.PackedChunk) := chunks.map fun chunk => (chunk.chunkName, chunk.json)
@@ -3217,7 +3237,7 @@ private structure PreviewOptions where
   rosetta : RosettaReplayOptions
   externalMarkup : Informal.ExternalMarkupRender.Config
   pdf : PdfOptions
-  dump? : Option (Files → Json)
+  dump? : Option (Files → Except String Json)
 
 /-- Resolve the entire requested output before reading a replay bundle. A dump
 selects one of the same two files prepared for a site. -/
@@ -3225,11 +3245,11 @@ private def parsePreviewOptions (config : RenderConfig) (args : List String) :
     Except String PreviewOptions := do
   let (rosetta, args) ← parseRosettaReplayOptions args
   let (externalMarkup, args) ← parseExternalMarkupRenderOptions {} args
-  let (dump?, args) : Option (Files → Json) × List String :=
+  let (dump?, args) : Option (Files → Except String Json) × List String :=
     if args.contains dumpManifestFlag then
-      (some (fun files => toJson files.manifest), args.filter (· != dumpManifestFlag))
+      (some (·.manifest.encode), args.filter (· != dumpManifestFlag))
     else if args.contains dumpHtmlCacheFlag then
-      (some (fun files => toJson files.htmlCache), args.filter (· != dumpHtmlCacheFlag))
+      (some (fun files => .ok (toJson files.htmlCache)), args.filter (· != dumpHtmlCacheFlag))
     else (none, args)
   let (pdf, args) ← parsePdfOptions args
   let config ← parseRenderConfigOptions config args

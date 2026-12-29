@@ -21,10 +21,14 @@ inductive EdgePurpose where
   | validation
   deriving Inhabited, Repr, BEq, ToJson, FromJson
 
-structure Resolution where
-  requirements : Array RequirementKey := #[]
+/-- Only references to live requirements vary between memory and file.
+Keys that can name retired blockers stay structural in both forms. -/
+structure Layout.Resolution (Ref : Type) where
+  requirements : Array Ref := #[]
   diagnostic : Option Diagnostic := none
   deriving Inhabited, Repr, ToJson, FromJson
+
+abbrev Resolution := Layout.Resolution RequirementKey
 
 /-- Status of this citation at the exact destination of a policy target. -/
 structure CitationCheck where
@@ -36,18 +40,20 @@ structure CitationCheck where
 
 /-- An authored incidence with its exact captured resolution. A failed
 selection can still carry individually identified prerequisite contracts. -/
-structure UseEdge where
+structure Layout.UseEdge (Ref : Type) where
   source : RealizationKey
   authoredSelector : AuthoredTarget
   selectedTargets : Array RealizationKey
   edgePurpose : EdgePurpose
-  resolutionOutcome : Resolution
+  resolutionOutcome : Layout.Resolution Ref
   origin : Data.UseOrigin
   intent : Data.UseIntent
   defaultVisible : Bool
   ordinaryNative : Bool := false
   citationChecks : Array CitationCheck := #[]
   deriving Inhabited, Repr, ToJson, FromJson
+
+abbrev UseEdge := Layout.UseEdge RequirementKey
 
 /-- A citation names a node in the edition of the gated target. -/
 def UseEdge.citationDestination (edge : UseEdge) (target : RealizationKey) : RealizationBase :=
@@ -138,9 +144,9 @@ structure Issue where
   message : String
   deriving Inhabited, Repr, ToJson, FromJson
 
-structure RequirementRow where
+structure Layout.RequirementRow (Ref : Type) where
   key : RequirementKey
-  prerequisites : Array RequirementKey
+  prerequisites : Array Ref
   status : Status
   contract : Contract
   localStatus : Status
@@ -157,6 +163,8 @@ structure RequirementRow where
   binding? : Option ContentBinding := none
   ordinaryNative : Bool := false
   deriving Inhabited, Repr, ToJson, FromJson
+
+abbrev RequirementRow := Layout.RequirementRow RequirementKey
 
 structure ClaimRow where
   name : Name
@@ -261,21 +269,25 @@ structure NodeDiagnostic where
   deriving Inhabited, Repr, BEq, Ord, ToJson, FromJson
 
 /-- Shared rows in registry order. Display needs neither actions nor completion. -/
-structure Records where
+structure Layout.Records (Ref : Type) where
   realizations : Array RealizationRow := #[]
   proofTargets : Array ProofRequest := #[]
-  requirements : Array RequirementRow := #[]
+  requirements : Array (Layout.RequirementRow Ref) := #[]
   relations : Array RelationIncidence := #[]
   deriving Inhabited, Repr
 
+abbrev Records := Layout.Records RequirementKey
+
 /-- Navigation has exact actions, but the requested judgments have not been selected. -/
-structure Work extends Records where
-  uses : Array UseEdge := #[]
+structure Layout.Work (Ref : Type) extends Layout.Records Ref where
+  uses : Array (Layout.UseEdge Ref) := #[]
   actions : Array ActionRow := #[]
   sourceDiagnostics : Array NodeDiagnostic := #[]
   deriving Inhabited, Repr
 
-def Records.documentDigests (data : Records) : Std.HashSet String :=
+abbrev Work := Layout.Work RequirementKey
+
+def Layout.Records.documentDigests (data : Layout.Records α) : Std.HashSet String :=
   data.realizations.foldl (fun acc r => r.documents.foldl (fun out doc =>
     match doc.digest with
     | none => out
@@ -289,7 +301,7 @@ structure Lookup where
   requirements : Std.HashMap RequirementKey RequirementRow
   relations : Std.HashMap TranslationKey RelationIncidence
 
-def Records.lookup (data : Records) : Lookup := {
+def Layout.Records.lookup (data : Frontier.Records) : Lookup := {
   records := data
   models := .ofArray (data.realizations.map fun row => (row.key, row))
   requirements := .ofArray (data.requirements.map fun row => (row.key, row))

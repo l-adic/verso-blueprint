@@ -20,10 +20,38 @@ open Lean
 
 /-- Final site projection. Only this stage supports queries for unfinished work.
 The inherited fields stay flat on the wire. -/
-structure Snapshot extends Work where
+structure Layout.Snapshot (Ref : Type) extends Layout.Work Ref where
   private mk ::
   openRealizations? : Option (Array OpenRealization) := none
   deriving Inhabited, Repr, ToJson, FromJson
+
+abbrev Snapshot := Layout.Snapshot Realizations.RequirementKey
+
+/-- Convert exactly the two lists whose entries must refer to a live row.
+The row order and the order and multiplicity of each list are preserved. -/
+private def mapReferences (data : Layout.Snapshot α) (visit : α → Except String β) :
+    Except String (Layout.Snapshot β) := do
+  let requirements ← data.requirements.mapM fun row => do
+    return { row with prerequisites := ← row.prerequisites.mapM visit : Layout.RequirementRow β }
+  let uses ← data.uses.mapM fun edge => do
+    let resolutionOutcome : Layout.Resolution β := { edge.resolutionOutcome with
+      requirements := ← edge.resolutionOutcome.requirements.mapM visit }
+    return { edge with resolutionOutcome : Layout.UseEdge β }
+  return { data with requirements, uses }
+
+/-- Row numbers are local to this emission. They never enter a review binding. -/
+def Snapshot.pack (data : Snapshot) : Except String (Layout.Snapshot Nat) := do
+  let indices ← data.requirementIndices
+  mapReferences data fun key => do
+    let some i := indices[key]? | throw s!"no live requirement for {(toJson key).compress}"
+    return i
+
+/-- Resolve references while the complete table is available, before any
+filtering or presentation ordering. -/
+def unpack (data : Layout.Snapshot Nat) : Except String Snapshot :=
+  mapReferences data fun i => do
+    let some row := data.requirements[i]? | throw s!"invalid frontier requirement index {i}"
+    return row.key
 
 /-- Off-site endpoints still participate in relations and slug allocation.
 Drop their document selections but retain the format for display. -/
