@@ -41,7 +41,9 @@ second hover target.
 
 :::lemma_ "bibliography_hover"
 See {Informal.citet preview.showcase.cite (kind := lemma) (index := 1)}[] for a
-bibliography-backed inline preview. Compare
+bibliography-backed inline preview. Return to the same work with a page number
+{Informal.citep preview.showcase.cite (kind := page) (index := 42)}[] and
+{Informal.citehere preview.showcase.cite}[without a locator]. Compare
 {Informal.citet Preview.showcase.cite (kind := lemma) (index := 1)}[].
 :::
 

@@ -408,7 +408,10 @@ def knuthBib : Book where
 ```
 
 Labels are case-sensitive. `Books.Test` and `books.test` refer to distinct
-works. Each inline citation links to its own row. A public citation lookup
+works. Each inline citation links to its own row. Hovering over a citation
+shows the work, with the locator for that particular use in the heading.
+The bibliography links back to each occurrence under **Cited from**.
+A public citation lookup
 through `find/` opens the bibliography containing the entry.
 
 If your site used the older lowercase fragments, rebuild it and copy fresh
