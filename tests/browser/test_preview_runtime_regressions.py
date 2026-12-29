@@ -305,7 +305,9 @@ class TestPreviewRuntimeRegressions:
             '[data-decl="PreviewRuntimeShowcase.CodePanelDecls.previewExternalUnsafeDefinition"]'
         ).first
         expect(unsafe_def).to_have_attribute("data-kind", "def")
-        expect(unsafe_def.locator(".wide-only .keyword.token").first).to_have_text("unsafe def")
+        # No distinct narrow signature was captured, so one line serves both widths.
+        expect(unsafe_def.locator(".bp_external_decl_signature")).to_have_count(1)
+        expect(unsafe_def.locator(".bp_external_decl_signature > .keyword.token")).to_have_text("unsafe def")
 
         doc_fun = page.locator(
             '[data-decl="PreviewRuntimeShowcase.CodePanelDecls.previewDocstringedFunction"]'
@@ -409,7 +411,7 @@ class TestPreviewRuntimeRegressions:
         expect(groups).to_have_count(section_labels.count())
         for group in groups.all():
             label = group.locator(":scope > .bp_external_decl_section_label")
-            expect(group).to_have_accessible_name(label.inner_text().strip())
+            expect(group).to_have_accessible_name(label.text_content().strip())
 
     def test_repeated_declaration_sections_keep_local_names(self, server: str, page: Page):
         page.goto(f"{server}/Code-Panels/")

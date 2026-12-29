@@ -11,6 +11,7 @@ public import VersoCast.Highlighting
 public import VersoCast.Renderer
 public import Vir.React
 public import Vir.ProofWidgets.Jsx
+public import VersoBlueprintRuntime.DeclLayout
 public import VersoBlueprintRuntime.PreviewBody
 
 /-! Cast renderers shared by the Infoview and document consumers. -/
@@ -29,6 +30,15 @@ private def mathModeOfJson? (j : Lean.Json) : Option Lean.Doc.MathMode :=
   | .ok "display" => some .display
   | _ => none
 
+/-- React's element constructor and its spelling of HTML classes. -/
+def markup : VersoBlueprint.Markup ReactM Node where
+  text value := do Node.text (← JsValue.ofString value)
+  element key tag attrs children := do
+    let props ← js%{ "key" := (← JsValue.ofString key) }
+    for (name, value) in attrs do
+      let name := if name == "class" then "className" else name
+      Js.Object.set props (← JsValue.ofString name) (← JsValue.ofString value)
+    Node.createElement (← ElementType.tag (← JsValue.ofString tag)) props (← Js.Array.ofArray children)
 
 /-- A reference resolved by the generator, as native HTML renders it: the trigger
 attributes around a link titled with the label, or around a titled span when the
@@ -41,11 +51,7 @@ private def renderResolvedReference (key : String) (data : Lean.Json) (content :
   let body ← match reference.href with
     | some href => jsx%{<a key="link" href={← JsValue.ofString href} title={title}>{Js.Array.ofArray content}</a>}
     | none => jsx%{<span key="label" title={title}>{Js.Array.ofArray content}</span>}
-  let props ← js%{ "key" := (← JsValue.ofString key) }
-  for (name, value) in reference.trigger do
-    let name := if name == "class" then "className" else name
-    Js.Object.set props (← JsValue.ofString name) (← JsValue.ofString value)
-  return some (← jsx%{<span @props={props}>{pure body}</span>})
+  return some (← markup.element key "span" reference.trigger #[body])
 
 /-- Extend `VersoCast.Manual.createRenderers` with Blueprint inline
 extensions (`bpMath`, `bpExternalImage`, `Informal.Inline.informal`, and generator-resolved

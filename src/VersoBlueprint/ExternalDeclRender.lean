@@ -9,7 +9,7 @@ module
 public import Lean
 public import Verso
 public import VersoManual
-public import VersoBlueprintRuntime.DeclSnippet
+public import VersoBlueprintRuntime.DeclLayout
 
 public section
 
@@ -94,29 +94,13 @@ def muteSignatureNamespace (name : Name) (html : ExternalDeclHtml) : ExternalDec
       else .element "span" attrs (.text t)
     | other => pure other
 
-/-- A declaration row's status: its mark, as headings and the Lean code popup show it,
-and a tooltip saying what the mark means. Shared with the VIR browser renderer. -/
-abbrev ExternalDeclHeaderBadge := VersoBlueprint.DeclSnippet.DeclHeaderBadge
-
-def ExternalDeclHeaderBadge.renderHtml (badge : ExternalDeclHeaderBadge) : ExternalDeclHtml :=
-  .element "span" #[
-    ("class", badge.classes),
-    ("title", badge.title)
-  ] (.element "span" #[("class", "bp_code_status_symbol")] (.text badge.mark.symbol))
-
-/-- Where a declaration comes from: a short origin label, its source path and its link.
-Shared with the VIR browser renderer. -/
-abbrev ExternalDeclHeaderSource := VersoBlueprint.DeclSnippet.DeclHeaderOrigin
-
 deriving instance Lean.ToJson, Lean.FromJson for VersoBlueprint.DeclSnippet.DeclHeaderOrigin
 
-/-- Where a piece of Lean code comes from, for the end of its first line: "source", a package
-name or "Lean core", linked to the pinned lines when there is a link, with the path in the
-tooltip. Shared by environment declarations and code written in the blueprint. -/
-def codeOriginHtml (origin path : String) (href? : Option String) : ExternalDeclHtml :=
-  match href? with
-  | some href => .element "a" #[("class", "bp_code_origin"), ("href", href), ("title", path)] (.text origin)
-  | none => .element "span" #[("class", "bp_code_origin"), ("title", path)] (.text origin)
+/-- Build static nodes in the current rendering monad, including when a
+declaration is registering highlighted leaves in a page's hover table. -/
+def htmlMarkup {m : Type → Type} [Monad m] : VersoBlueprint.Markup m ExternalDeclHtml where
+  text value := pure (.text value)
+  element _ tag attrs children := pure (.element tag attrs (.seq children))
 
 /-- `name` written relative to `parent` wherever a token spells it out in full. The token
 keeps its hover, so the full name is one hover away. -/

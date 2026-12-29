@@ -137,6 +137,7 @@ lean_lib VersoBlueprintRuntime where
     `VersoBlueprintRuntime.BlockHeading,
     `VersoBlueprintRuntime.Chunk,
     `VersoBlueprintRuntime.CodeGroup,
+    `VersoBlueprintRuntime.DeclLayout,
     `VersoBlueprintRuntime.DeclSnippet,
     `VersoBlueprintRuntime.PreviewBody,
     `VersoBlueprintRuntime.ManifestDefaults,

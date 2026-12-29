@@ -117,6 +117,12 @@ same Lean type. Use `Informal.PreviewBody.readChunk` for prose and
 instances describe a different representation. Browser programs
 use VIR’s generated `json-safe-v1` decoders on the provider’s JSON values.
 
+[Declaration markup](./DESIGN_RATIONALE.md#shared-rendering-plan) is shared
+between the static page and Cast. Keep layout changes in `DeclSnippet.Renderer`.
+Supply the destination's highlighting, hover state and Manual block rendering
+at the call site. A second signature is present only for a distinct narrow
+layout.
+
 A page mount owns two Lean caches, one for declarations and one for typed
 bodies. The inline, child, relation, template and graph surfaces share them.
 A pending request serves all readers of that chunk. Each cache keeps eight

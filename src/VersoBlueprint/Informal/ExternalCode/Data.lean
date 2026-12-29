@@ -39,6 +39,8 @@ register_option verso.blueprint.externalCode.strictResolve : Bool := {
 
 namespace ExternalCode
 
+open VersoBlueprint.DeclSnippet (DeclHeaderBadge DeclHeaderOrigin)
+
 open Verso Doc Elab
 open Lean Elab
 
@@ -151,7 +153,7 @@ def withResolvedRenderError (hasSnippet : Name → Bool)
 
 /-- Compute the declaration header status badge for one external reference
 occurrence (shared by live page/panel rendering and native grafts). -/
-def headerBadgeForDecl (decl : Data.ExternalRef) : ExternalDeclHeaderBadge :=
+def headerBadgeForDecl (decl : Data.ExternalRef) : DeclHeaderBadge :=
   Data.declarationBadge decl.provedStatus decl.present
 
 /-- Resolve an occurrence once, using a locator for the manifest or a decoded
@@ -165,7 +167,7 @@ def resolveDeclRow (lookup : Name → Option α) (decl : Data.ExternalRef) (Inli
 
 private abbrev RenderSnippet (m : Type → Type) :=
   VersoBlueprint.DeclSnippet.DenseSubVersoExport → VersoBlueprint.DeclSnippet.ManualDeclSnippet →
-    Option ExternalDeclHeaderBadge → Option ExternalDeclHeaderSource → m Output.Html
+    Option DeclHeaderBadge → Option DeclHeaderOrigin → m Output.Html
 
 private def renderWithHovers [Monad m] [MonadStateOf (Verso.Code.Hover.State Output.Html) m] :
     RenderSnippet m :=

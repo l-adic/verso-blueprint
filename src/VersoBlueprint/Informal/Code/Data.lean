@@ -69,7 +69,8 @@ private def inlineCodeOrigin (cdata : InlineCodeData) (decls : LiterateDeclarati
           | return .empty
         pure (rel, wsRoot / rel)
   let href? := (← RuntimeCache.pinnedUrl? absPath).map (· ++ fragment)
-  return codeOriginHtml "source" path href?
+  let source : VersoBlueprint.DeclSnippet.DeclHeaderOrigin := { text := path, href? }
+  return source.render (htmlMarkup (m := Id))
 
 block_extension Block.informalCode (data : InlineCodeData) where
   data := toJson data

@@ -732,6 +732,7 @@ owners in [Workflow Sources Of Truth](#workflow-sources-of-truth).
 | Code-summary semantics, declaration rows, status marks, and indicators | `Informal.CodeSummary` using `ProvedStatus.presentation` for declaration-status vocabulary | node heading code extra and code-panel summary indicator | single code-summary owner; declaration status presentation is delegated to `ProvedStatus` |
 | Companion Lean/external-code panel shell | `Informal.mkCodePanel` | inline Lean panels, external declaration panels, Rust panels, manifest/cache-backed code panels | single panel-shell owner |
 | External declaration rows and rendered declaration body strategy | `Informal.ExternalCode.renderExternalDeclRowsWith` and `Informal.ExternalCode.resolveDeclRow` | external-code panels plus standalone and grafted Lean-code previews | shared row/status/footer and success/error-shell owners with self-contained, page-hover, and destination hover-table body strategies |
+| Declaration markup | `VersoBlueprint.DeclSnippet.Renderer.render` | Native HTML and Cast previews | The snippet owns signature variants, docstrings and members. The occurrence supplies status and source. Each destination builds its own nodes and owns its token hovers. |
 | Manifest/cache-backed block shell assembly | `Informal.PreviewManifest.BlockRender.renderWithRenderedContent` | Slides, grafts, and custom generated consumers | single manifest-backed assembly owner; callers only supply config and content |
 | Graft node lookup, diagnostics, and outer graft attrs | `Informal.Graft.renderNodeFromManifestCache` / `renderNodeWithContent` | Manual grafts, Slides grafts, external generated consumers | single graft owner |
 | Browser generated-data URLs and preview keys | `blueprint-preview-core.mjs` | Page stores | Reuses the graph URL helper |
@@ -772,6 +773,15 @@ blocks and the existing Cast declaration data. Keep selection, ordering
 and source facts in Lean. Share declaration content where possible, and
 apply the owning occurrence's badges and links when rendering. Represent
 an absent body explicitly so a link can remain useful without a popup.
+
+For declarations, [one layout](../src/VersoBlueprintRuntime/DeclLayout.lean)
+constructs the destination's nodes directly. The native renderer threads
+the destination hover table through highlighted roots. Cast renders
+interactive tokens and Manual blocks in its existing React tree. The layout
+reads only the captured signature variants, so a declaration with one
+signature emits one `pre` even on a narrow screen. Each group of members has
+a local accessible name. Rendering a declaration twice requires no new
+document IDs or panel-specific keys.
 
 The [Lean fixture](../tests/WidgetGraphFixture.lean) generates a single-page
 Blueprint, reads the published manifest and typed body chunks, and projects

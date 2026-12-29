@@ -606,6 +606,46 @@ def summary_declaration_link(page, full_name):
     return reveal_summary_trigger(trigger)
 
 
+def test_cast_declarations_match_the_page_without_javascript(browser, page, external_markup_manifest):
+    # Compare what the two renderers show, including links and badges. The
+    # native hover payloads and Cast's token wrappers belong to their hosts.
+    layout = r"""root => {
+        const copy = root.cloneNode(true);
+        copy.querySelectorAll(".hover-info, style").forEach(el => el.remove());
+        const describe = el => {
+            const attrs = ["class", "role", "aria-label", "href", "title", "data-kind"]
+                .map(name => el.getAttribute(name));
+            const leaf = el.matches("pre, .docstring, .extends, .inheritance");
+            const content = leaf || !el.children.length
+                ? el.textContent.replace(/\s+/g, " ").trim()
+                : Array.from(el.children, describe);
+            return [el.localName, attrs, content];
+        };
+        return describe(copy);
+    }"""
+    with serve_site(external_markup_manifest.parent.parent) as base_url:
+        context = browser.new_context(java_script_enabled=False)
+        try:
+            native = context.new_page()
+            native.goto(f"{base_url}/Code-Panels/")
+            page.goto(f"{base_url}/Blueprint-Summary/", wait_until="networkidle")
+            for name in ("previewExternalUnsafeDefinition", "PreviewStage", "PreviewFold", "PreviewFreyPackage"):
+                decl = f"PreviewRuntimeShowcase.CodePanelDecls.{name}"
+                selector = f'.declaration.decl[data-decl="{decl}"]'
+                expected = native.locator(selector).first.evaluate(layout)
+                trigger = summary_declaration_link(page, decl)
+                trigger.evaluate("el => el.scrollIntoView({block: 'center'})")
+                trigger.hover()
+                popup = page.locator("#bp-inline-preview-panel").locator(selector)
+                popup.wait_for(state="visible", timeout=15000)
+                assert popup.evaluate(layout) == expected, decl
+                page.keyboard.press("Escape")
+                expect(popup).to_be_hidden()
+                page.mouse.move(2, 2)
+        finally:
+            context.close()
+
+
 def test_decl_snippet_popup_renders_via_verso_cast_react_and_caches_chunks(page, external_markup_manifest):
     site_root = external_markup_manifest.parent.parent
     requests = []
