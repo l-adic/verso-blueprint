@@ -590,9 +590,9 @@ def test_production_vir_program_excludes_lean_json_and_stays_compact(page, vir_c
         if m == "Lean.Data.Json.Parser" or m.startswith("Std.Internal.Parsec")
     ]
     assert not forbidden, f"Production VIR program pulled forbidden JSON parser/Parsec modules: {forbidden}"
-    # VIR 26 adds checked DOM casts and updates React interactions. The program
-    # drops Vir.Browser.Types without adding a module. Keep the gzip limits.
-    assert info["memberCount"] <= 89, info
+    # DeclLayout now contributes a shared row helper. The Cast module shrank
+    # by more than that helper's size, so the byte limits stay unchanged.
+    assert info["memberCount"] <= 90, info
     assert info["totalIrBytes"] <= 1_535_000, info
     assert info["totalGzipBytes"] <= 570_000, info
     assert info["packBytes"] <= 1_565_000, info
@@ -642,6 +642,20 @@ def test_cast_declarations_match_the_page_without_javascript(browser, page, exte
                 page.keyboard.press("Escape")
                 expect(popup).to_be_hidden()
                 page.mouse.move(2, 2)
+
+            # A missing declaration has no snippet to load. Its name on the
+            # page can be an anchor, but its diagnosis is the same in Cast.
+            missing = "PreviewRuntimeShowcase.CodePanelDecls.previewExternalMissing"
+            trigger = summary_declaration_link(page, missing)
+            trigger.evaluate("el => el.scrollIntoView({block: 'center'})")
+            trigger.hover()
+            row = ".bp_external_decl_item:has(.bp_external_decl_missing)"
+            expected = native.locator(row).filter(has_text=missing).first
+            popup = page.locator("#bp-inline-preview-panel").locator(row)
+            expect(popup).to_be_visible(timeout=15000)
+            expect(popup.locator("code")).to_have_text(missing)
+            for part in (".bp_external_decl_missing", ".bp_external_decl_stmt"):
+                expect(popup.locator(part)).to_have_text(expected.locator(part).text_content())
         finally:
             context.close()
 

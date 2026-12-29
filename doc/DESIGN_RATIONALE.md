@@ -728,10 +728,10 @@ owners in [Workflow Sources Of Truth](#workflow-sources-of-truth).
 | Relation-row DOM and badge presentation | `VersoBlueprintVir.PageUi.RelationPanel` | compact relation payloads emitted by normal, grafted, Slides, and custom generated nodes | one Lean `DomM` hydration owner; its positional row schema and badge-code vocabulary stay aligned with `Informal.RelatedPanel` |
 | Relation popup opening, selection state, and loading/error messages | `VersoBlueprintVir.PageUi.RelationPanel` building its popup with `VersoBlueprintVir.PageUi.Surface` (`createPreviewPanel` / `createPreviewSurface`) on first open | relation chips emitted by normal, grafted, Slides, and custom generated nodes | single Lean `DomM` owner for click/hover opening, pinning, keyboard focus, and dismissal; pure placement/state transitions live in `VersoBlueprint.Runtime.{PopupPlacement,PopupState}` (modules `VersoBlueprintRuntime.{PopupPlacement,PopupState}`) |
 | Code-summary trigger and template | `Informal.HoverRender.templatePreviewRoot`, configured by `Informal.CodeSummary.renderCodeSummaryPreview` | heading code badges and code-panel indicators | shared wrapper helper; the descriptor names the panel role and eyebrow, and the runtime builds the panel from the shared shell |
-| Declaration-level Lean status labels, classes, and symbols | `Informal.Data.ProvedStatus.presentation` | code-summary declaration rows, summary detail rows, heading status marks, heading code-entry icons, external-code rows/footers, rendered external declaration header badges | single presentation owner for declaration status; renderers still own their surrounding HTML |
+| Declaration-level Lean status labels, classes, and symbols | `Informal.Data.declarationBadge` and `DeclHeaderBadge` | Summary rows, heading marks and declaration headers in native HTML and Cast | `ProvedStatus.presentation` adds the evidence location to compact summaries. The badge determines the CSS classes and status mark. |
 | Code-summary semantics, declaration rows, status marks, and indicators | `Informal.CodeSummary` using `ProvedStatus.presentation` for declaration-status vocabulary | node heading code extra and code-panel summary indicator | single code-summary owner; declaration status presentation is delegated to `ProvedStatus` |
 | Companion Lean/external-code panel shell | `Informal.mkCodePanel` | inline Lean panels, external declaration panels, Rust panels, manifest/cache-backed code panels | single panel-shell owner |
-| External declaration rows and rendered declaration body strategy | `Informal.ExternalCode.renderExternalDeclRowsWith` and `Informal.ExternalCode.resolveDeclRow` | external-code panels plus standalone and grafted Lean-code previews | shared row/status/footer and success/error-shell owners with self-contained, page-hover, and destination hover-table body strategies |
+| External declaration rows | `Informal.ExternalCode.resolveDeclRow` and `VersoBlueprint.DeclSnippet.DeclRow.render` | Static panels, grafts, Slides and Cast | Resolve a name once to a snippet or a diagnostic. Both destinations render that row, including its fallback text and source link. Only the page supplies permanent anchors and name links. |
 | Declaration markup | `VersoBlueprint.DeclSnippet.Renderer.render` | Native HTML and Cast previews | The snippet owns signature variants, docstrings and members. The occurrence supplies status and source. Each destination builds its own nodes and owns its token hovers. |
 | Manifest/cache-backed block shell assembly | `Informal.PreviewManifest.BlockRender.renderWithRenderedContent` | Slides, grafts, and custom generated consumers | single manifest-backed assembly owner; callers only supply config and content |
 | Graft node lookup, diagnostics, and outer graft attrs | `Informal.Graft.renderNodeFromManifestCache` / `renderNodeWithContent` | Manual grafts, Slides grafts, external generated consumers | single graft owner |
@@ -775,7 +775,10 @@ apply the owning occurrence's badges and links when rendering. Represent
 an absent body explicitly so a link can remain useful without a popup.
 
 For declarations, [one layout](../src/VersoBlueprintRuntime/DeclLayout.lean)
-constructs the destination's nodes directly. The native renderer threads
+constructs the destination's nodes directly. A row selects its content from the existing
+`DeclRow`. A failed capture and a missing name need no snippet lookup at
+display time. A page may link the name and mark a docstring that its
+statement adopted. The native renderer threads
 the destination hover table through highlighted roots. Cast renders
 interactive tokens and Manual blocks in its existing React tree. The layout
 reads only the captured signature variants, so a declaration with one

@@ -102,9 +102,9 @@ private def renderSection (idx : Nat) (sec : DeclSection Block) : m (Option Node
     #[("class", "bp_external_decl_section"), ("role", "group"), ("aria-label", sec.label)] children)
 
 /-- Render one occurrence. The stored snippet supplies content. Each use
-supplies its own badge and origin, and can include a stylesheet at its root. -/
+supplies its own badge and origin. -/
 def render (snippet : DeclSnippet Block) (badge? : Option DeclHeaderBadge)
-    (origin? : Option DeclHeaderOrigin) (stylesheet? : Option Node := none) : m Node := do
+    (origin? : Option DeclHeaderOrigin) : m Node := do
   let pres := snippet.presentation
   let signature ← out.signatures pres.keywordText snippet
   let mut marks := #[]
@@ -118,8 +118,63 @@ def render (snippet : DeclSnippet Block) (badge? : Option DeclHeaderBadge)
   let body ← out.element "body" "div" #[("class", "bp_external_decl_body")] content
   out.element "declaration" "div"
     #[("class", s!"declaration decl {pres.kindClass}"), ("data-decl", snippet.decl), ("data-kind", pres.kindMarker)]
-    (stylesheet?.toArray ++ #[line, body])
+    #[line, body]
 
 end Renderer
+
+namespace DeclRow
+
+/-- The caller owns any permanent anchor and link. A popup needs neither.
+The same row chooses its message, links to the source on failure and
+renders the adopted-docstring note on a panel that requested it. -/
+def render {Snippet Inline : Type} (row : DeclRow Snippet Inline) (out : Markup m Node)
+    (key : String)
+    (renderSnippet : Snippet → Option DeclHeaderBadge → Option DeclHeaderOrigin → m Node)
+    (renderInline : Inline → m Node)
+    (anchors : Array (String × String) := #[]) (linkName : Node → Node := id)
+    (adopted := false) : m Node := do
+  let item (cls : String) (children : Array Node) :=
+    out.element key "li" (#[("class", cls)] ++ anchors) children
+  let head (written cls label : String) := do
+    let name ← out.element "name" "code" #[] #[← out.text written]
+    let status ← out.element "status" "span" #[("class", cls)] #[← out.text label]
+    out.element "head" "div" #[("class", "bp_external_decl_head")] #[linkName name, status]
+  match row with
+  | .snippet payload badge origin =>
+    let body ← out.element "body" "div" #[("class", "bp_external_decl_rendered")]
+      #[← renderSnippet payload badge origin]
+    let cls := "bp_external_decl_item bp_external_decl_item_rendered"
+    if !adopted then return ← item cls #[body]
+    let note ← out.element "note" "p" #[("class", "bp_external_decl_adopted_note")]
+      #[← out.text "Its docstring is the statement above."]
+    item (cls ++ " bp_external_decl_docstring_adopted") #[body, note]
+  | .inlineCode body => item "bp_inline_code_item" #[← renderInline body]
+  | .missing written =>
+    let title ← head written DeclHeaderBadge.missing.className DeclHeaderBadge.missing.summaryText
+    let message ← out.element "message" "pre" #[("class", "bp_external_decl_stmt bp_code_hover_none")]
+      #[← out.text "declaration not found (name was not present during directive/code-block registration)"]
+    item "bp_external_decl_item" #[title, message]
+  | .renderError written reason sourceHref =>
+    let label := "render failed"
+    let cls := "bp_external_decl_error"
+    let title ← head written cls label
+    let message ← out.element "message" "pre" #[("class", "bp_external_decl_stmt bp_external_decl_render_error")]
+      #[← out.text s!"Render failed: {reason}"]
+    let mut details := #[← out.element "status" "span"
+      #[("class", s!"bp_external_status_badge bp_external_decl_footer_status {cls}")] #[← out.text label]]
+    if let some href := sourceHref.filter (!·.isEmpty) then
+      let source ← out.element "link" "a" #[("class", "bp_code_link"), ("href", href)]
+        #[← out.text "open source"]
+      details := details.push (← out.element "source" "span"
+        #[("class", "bp_external_decl_rendered_source")] #[source])
+    let footer ← out.element "meta" "div" #[("class", "bp_external_decl_meta bp_external_decl_rendered_meta")]
+      details
+    item "bp_external_decl_item" #[title, message, footer]
+
+def renderList (out : Markup m Node) (items : Array Node) : m Node :=
+  out.element "rows" "ul" #[("class", "bp_code_hover_list bp_external_decl_list")] items
+
+end DeclRow
+
 end DeclSnippet
 end VersoBlueprint

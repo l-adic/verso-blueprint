@@ -373,34 +373,25 @@ private def codeSummaryText (label : Data.Label)
         String.intercalate ", " (sorries.toList.map fun item => s!"{item.displayName} [{declSummaryStatusText item}]")
     s!"{label}\nLean declarations: {decls}\nIncomplete source snapshots: {sorriesTxt}"
 
-private def isProvedStatus : Data.ProvedStatus → Bool
-  | .proved => true
-  | _ => false
-
 /--
 A code panel's summary: its declarations' names and one status for all of them.
 This is the source snapshots' status, for display; the block's heading carries its
 validated status.
 -/
 private def panelStatusNode (items : Array DeclSummaryItem) : Output.Html :=
-  let missing := (items.filter fun item => !item.present || item.status.any (·.isMissing)).size
-  let unfinished := (items.filter fun item =>
-    item.present && item.status.any fun status => !status.isMissing && !isProvedStatus status).size
-  let awaiting := (items.filter fun item => item.present && item.status.isNone).size
-  let singleView : Option (String × String × String) := match items with
+  let (mark, statusText) : StatusKeyEntry × String := match items with
     | #[item] =>
       let view := declarationStatusPresentation item.status item.present
-      let mark := view.badge.mark
-      some (mark.classSuffix, mark.symbol, view.summaryText)
-    | _ => none
-  let (suffix, symbol, statusText) : String × String × String :=
-    if missing > 0 then
-      ("missing", "!", if items.size == 1 then "missing declaration" else s!"{missing} of {items.size} missing")
-    else if unfinished > 0 then
-      singleView.getD ("warning", "⚠", s!"{unfinished} of {items.size} unfinished")
-    else if awaiting > 0 then
-      singleView.getD ("awaiting", "…", s!"{awaiting} of {items.size} awaiting capture")
-    else ("proved", "✓", "complete")
+      (view.badge.mark, view.summaryText)
+    | _ =>
+      let missing := items.countP fun item => !item.present || item.status.any (·.isMissing)
+      let unfinished := items.countP fun item =>
+        item.present && item.status.any fun status => !status.isMissing && !status.isProved
+      let awaiting := items.countP fun item => item.present && item.status.isNone
+      if missing > 0 then (.missing, s!"{missing} of {items.size} missing")
+      else if unfinished > 0 then (.warning, s!"{unfinished} of {items.size} unfinished")
+      else if awaiting > 0 then (.awaiting, s!"{awaiting} of {items.size} awaiting capture")
+      else (.proved, VersoBlueprint.DeclSnippet.DeclHeaderBadge.proved.summaryText)
   let shown := items.toList.take 3
   let names : Array Output.Html := (shown.map fun item =>
     (html%{<code>{.text s!"{item.displayName}"}</code>} : Output.Html)).toArray
@@ -415,8 +406,8 @@ private def panelStatusNode (items : Array DeclSummaryItem) : Output.Html :=
     <span class="bp_code_panel_summary">
       <span class="bp_code_panel_decls">{names}{more}</span>
       {count}
-      <span class={s!"bp_code_panel_status bp_code_link_status_{suffix}"}>
-        <span class="bp_code_status_symbol">{.text symbol}</span>
+      <span class={s!"bp_code_panel_status bp_code_link_status_{mark.classSuffix}"}>
+        <span class="bp_code_status_symbol">{.text mark.symbol}</span>
         {.text statusText}
       </span>
     </span>

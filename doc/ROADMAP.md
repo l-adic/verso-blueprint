@@ -123,7 +123,6 @@ Update or remove each row when the second implementation disappears (see
 | --- | --- | --- |
 | Manifest structural validation | VIR and the native oracle share `EntryKind`, label indexing and lookup policy. Native Lean checks canonical defaults. Key and source location checks still overlap in `preview-runtime-data.mjs` and the test oracle in `tests/ManifestResolverOracle.lean`. | Derive readers one record family at a time. Check pack size and keep direct-key lookups free of label scans. |
 | Reference markup | Native `PreviewBody.resolvedReferenceDescr` and VIR `Manual.renderResolvedReference` | Share link and label selection while preserving static navigation, keyboard behavior and destination-local hovers. |
-| Declaration rows | Native `Informal.ExternalCode.renderExternalDeclRowsWith` and VIR `DeclSnippet.renderDeclList` now share the [declaration layout](DESIGN_RATIONALE.md#shared-rendering-plan). | Share the remaining success and error rows. Keep permanent anchors on the page and hover state at the destination. |
 | Rich extensions separate delivery path | `PreviewManifest` fragments, `PageUi.Surface.renderPreviewContent`, `DeclSnippet.renderDeclList`, `Graft.RenderContext` | Add typed renderers for remaining kinds; remove the HTML store and insertion paths together. |
 
 ### Data Model and Authoring Gaps

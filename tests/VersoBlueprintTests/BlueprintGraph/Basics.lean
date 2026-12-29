@@ -173,10 +173,12 @@ theorem statusDirectTypeOnly (_h : (by sorry : Prop)) : True := True.intro
     inheritedStatus.statusLabel == "depends on sorry" &&
     inheritedView.summaryText == "depends on sorry in proof" &&
     inheritedView.badge.headerText == "depends on sorry" &&
-    sorryView.externalPanelText == "contains sorry in proof" &&
     sorryView.badge.headerText == "contains sorry" &&
     sorryView.codeDeclClass == "bp_code_decl_status_warning" &&
     sorryView.badge.className == "bp_external_decl_sorry" &&
+    (Data.ProvedStatus.incomplete {}).presentation.summaryText == "unverified" &&
+    Data.ProvedStatus.missing.presentation.summaryText == "missing declaration" &&
+    (sorryStatus.presentation (present := false)).summaryText == "missing declaration" &&
     missingView.summaryText == "missing declaration" &&
     missingView.badge.headerText == "missing" &&
     missingView.codeDeclClass == "bp_code_decl_status_missing" &&
