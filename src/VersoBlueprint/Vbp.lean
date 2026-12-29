@@ -7,6 +7,7 @@ Author: Emilio J. Gallego Arias
 module
 
 public import Lean
+public import VersoBlueprint.Informal.RealizationDocuments.Store
 public import VersoBlueprint.Vbp.Common
 public import VersoBlueprint.Vbp.Frontier
 

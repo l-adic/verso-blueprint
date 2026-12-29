@@ -20,12 +20,14 @@ public meta import ProofWidgets.Component.Maximizable
 public meta import VersoBlueprint.Lib.VersoCast
 public meta import VersoUtil.Base64
 public meta import Verso.Output.Html.KaTeX
+public meta import VersoBlueprint.Cite.Data
 public meta import VersoBlueprint.Data
 public meta import VersoBlueprint.Source.Resolution
 public meta import VersoBlueprint.Environment
 public meta import VersoBlueprint.Graph
+public meta import VersoBlueprint.Informal.ExternalCode.Data
 public meta import VersoBlueprint.Informal.ExternalMarkupView
-public meta import VersoBlueprint.PreviewManifest
+public meta import VersoBlueprint.PreviewManifest.Index
 public meta import VersoBlueprint.Realizations.Assessment
 public meta import VersoBlueprintRuntime.Widget
 public meta import VersoBlueprintRuntime.Statement
