@@ -18,11 +18,9 @@ from support import (
 
 def hover_summary_preview(page: Page, key: str) -> Locator:
     page.locator("body[data-bp-inline-preview-bound='1']").wait_for()
-    trigger = page.locator(f'.bp_summary_preview_wrap_active[data-bp-preview-key="{key}"]').first
+    trigger = page.locator(f'.bp_summary_preview_wrap[data-bp-preview-key="{key}"]').first
     reveal_summary_trigger(trigger).hover()
-    # Only first interaction mounts the VIR controller and binds the descriptor.
-    page.locator(".bp_summary[data-bp-template-preview-bound='1']").wait_for(timeout=5000)
-    return page.locator(".bp_summary_preview_panel:not([hidden])").first
+    return page.locator('#bp-inline-preview-panel[data-bp-inline-host="summary"]:visible')
 
 
 def require_box(locator: Locator):
@@ -1296,7 +1294,7 @@ class TestPreviewRuntimeRegressions:
         page.wait_for_timeout(800)
 
         # The pointer never left the trigger, so only the dismissal keeps it closed.
-        expect(page.locator(".bp_summary_preview_panel:not([hidden])")).to_have_count(0)
+        expect(page.locator("#bp-inline-preview-panel:not([hidden])")).to_have_count(0)
         assert_no_runtime_errors(errors)
 
     def test_citations_open_their_own_preview_and_bibliography_row(self, server: str, page: Page):

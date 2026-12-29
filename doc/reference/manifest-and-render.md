@@ -518,7 +518,7 @@ carries the label, the link and the preview trigger attributes of the native
 HTML. Citations and resolved Verso section references are ordinary links. Prose
 with any other extension has no typed body and keeps its rendered fragment.
 
-Inline popups, child popups, relation panels, template previews and callers
+Inline popups, child popups, relation panels, summary labels and callers
 of `surface.showPreview({previewKey, ...})` share one selection rule. They use
 ordered code rows first, then typed prose, then rendered fragments. If a
 selected row or typed body fails to load, the surface shows a diagnostic.

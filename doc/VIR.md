@@ -121,7 +121,7 @@ instances describe a different representation. Browser programs
 use VIR’s generated `json-safe-v1` decoders on the provider’s JSON values.
 
 A page mount owns two Lean caches, one for declarations and one for typed
-bodies. The inline, child, relation, template and graph surfaces share them.
+bodies. The inline, child, relation and graph surfaces share them.
 The main and child inline panels each bind a Cast renderer to a separate
 portal so opening the same declaration twice keeps each hover in its panel.
 A pending request serves all readers of that chunk. Each cache keeps eight
@@ -129,6 +129,13 @@ decoded chunks in order of recent use. Failed reads can be retried on the
 next demand. Disposing the mount aborts its requests and releases both caches.
 A custom `fetchJson(url, signal)` provider may use the optional signal to stop
 work early. The lifetime guard also covers providers that ignore it.
+
+A summary link carries the same lookup key as an inline reference. Both use
+the inline panel, including for a first focus on a link inside the trigger.
+Code status badges and source chips already have local content. On entry
+`PageUi.Template` clones the element in the adjacent `<template>` into one
+shared panel. Document listeners also cover content inserted after mount.
+Hydration runs math and registered callbacks without scanning for triggers.
 
 ## Resource ownership
 

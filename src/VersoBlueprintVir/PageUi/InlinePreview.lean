@@ -25,9 +25,10 @@ open VersoBlueprint.Runtime.PopupPlacement
 open VersoBlueprint.Runtime.PopupState
 
 def inlineTriggerSelector : String :=
-  ".bp_inline_preview_ref[data-bp-preview-id]"
+  ".bp_inline_preview_ref[data-bp-preview-key]"
 
 private def hostPolicies : Array (String × String) := #[
+  (".bp_summary_preview_wrap", "summary"),
   (".bp_relation_panel", "relation"),
   (".bp_graph_preview", "graph"),
   (".bp_group_hover_preview", "graph-group")
@@ -108,9 +109,8 @@ private def bindPanelTokenHover (scope : DomScope) (panel : Element) : DomM Unit
 private def InlineCtx.showFromTrigger (ctx : InlineCtx) (trigger : Element) (child : Bool) : DomM Unit := do
   let selected := if child then ctx.child else ctx.main
   let surface := selected.surface
-  let key ← getAttrTrimmed trigger "data-bp-preview-id"
   let lookupKey ← getAttrTrimmed trigger "data-bp-preview-key"
-  if key.isEmpty || lookupKey.isEmpty then
+  if lookupKey.isEmpty then
     selected.surface.close
     return ()
   selected.trigger.set (some trigger)
@@ -121,12 +121,13 @@ private def InlineCtx.showFromTrigger (ctx : InlineCtx) (trigger : Element) (chi
     surface.armDismissal
   let current ← surface.beginRequest
   let isCurrent : DomM Bool := do return (← current) && (← trigger.isConnected)
-  selected.previews.resolve lookupKey isCurrent (panelKey := if child then "child" else "main") fun content _ => do
+  selected.previews.resolve lookupKey isCurrent (panelKey := if child then "child" else "main") fun content title => do
     unless child do
       ctx.child.surface.close
       setInlinePreviewHost surface.panel trigger
     let rawTitle ← getAttrTrimmed trigger "data-bp-preview-title"
-    surface.showResolved (if rawTitle.isEmpty then key else rawTitle) content (some trigger)
+    let heading := if !rawTitle.isEmpty then rawTitle else if !title.isEmpty then title else lookupKey
+    surface.showResolved heading content (some trigger)
 
 private def InlineCtx.handleTriggerEnter (ctx : InlineCtx) (ev : Event) : DomM Unit := do
   let some trigger ← resolveInlineTrigger ev | return ()
