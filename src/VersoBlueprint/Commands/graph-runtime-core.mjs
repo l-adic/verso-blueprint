@@ -193,18 +193,6 @@
     });
   }
 
-  export function graphNodeLabel(node) {
-    if (!(node instanceof Element)) return "";
-    const titleNode = node.querySelector("title");
-    const titleTxt =
-      titleNode && typeof titleNode.textContent === "string" ? titleNode.textContent.trim() : "";
-    if (titleTxt) return titleTxt;
-    const textNode = node.querySelector("text");
-    const textTxt =
-      textNode && typeof textNode.textContent === "string" ? textNode.textContent.trim() : "";
-    return textTxt || "";
-  }
-
   export function graphNodeId(node) {
     if (!(node instanceof Element)) return "";
     const id = node.getAttribute("id");
@@ -222,7 +210,6 @@
       groupHoverController: null,
       groupHoverShownKey: "",
       groupHoverShownNodeId: "",
-      graphData: null,
       graphviz: null,
       renderedVariantKey: "",
       renderedOptionsKey: "",
@@ -313,7 +300,6 @@
     readPreviewBehaviorDefaults,
     layoutGraphCanvas,
     load,
-    graphNodeLabel,
     graphNodeId,
     ensureGraphBlockState,
     rememberGraphLayoutMeasurements,

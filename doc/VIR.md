@@ -217,7 +217,12 @@ failures to the console because the event dispatcher does not await them.
 ## Preview lookup
 
 The site generator selects a default preview for each available node. Page
-links and typed prose carry the selected key. Declaration docstrings are
+links, typed prose and graph variants carry the selected key. A graph node
+passes that key to the same Lean resolver that displays the body. The title,
+tooltip and destination come from that entry, so even identical SVG captions
+can open distinct previews.
+
+Declaration docstrings are
 captured before the site has chosen its defaults. The first docstring
 reference therefore asks `VersoBlueprint.Vir.Manifest` to index the default
 rows of the already loaded manifest. The docstring and the manifest both

@@ -971,6 +971,24 @@ class TestGraphLayoutRuntime:
         assert metrics["panelWidth"] >= min(280, metrics["blockWidth"] * 0.75)
         assert metrics["leftDelta"] <= 1
 
+    def test_graph_preview_uses_the_node_key_when_labels_coincide(self, server: str, page: Page):
+        goto_graph_page(page, f"{server}/Dependency-Graph/")
+        wait_for_rendered_variant(page, "full")
+        # Give two nodes the same visible caption. The SVG id and the generated
+        # variant still identify the selected node unambiguously.
+        node = preview_node_by_label(page, "group_peer_one")
+        node.evaluate("""node => {
+            node.querySelector("text").textContent = "used_target";
+            node.focus();
+        }""")
+        page.keyboard.press("Enter")
+        panel = page.locator(".bp_graph_preview").first
+        expect(panel).to_contain_text("First peer in the same group.")
+        link = panel.locator(".bp_preview_panel_title a")
+        expect(link).to_have_attribute("title", "group_peer_one")
+        expect(link).to_contain_text("Lemma")
+        expect(link).to_have_attribute("href", re.compile(r"#--informal-preview-group_peer_one--statement$"))
+
     def test_graph_preview_defaults_to_pinned(self, server: str, page: Page):
         page.set_viewport_size({"width": 1400, "height": 900})
         goto_graph_page(page, f"{server}/Dependency-Graph/")
@@ -1079,17 +1097,13 @@ class TestGraphLayoutRuntime:
                 const fallbackBehavior = surface.setBehavior({ mode: "invalid", placement: "invalid" });
                 await new Promise(resolve => surface.showPreview({
                     previewKey: "group_peer_one--statement",
-                    heading: "Linked title",
-                    headingHref: "Preview-Relationships/#--informal-preview-used_target--statement",
-                    headingTitle: "Definition 6.1",
                     onShown: resolve
                 }));
                 const link = panel.querySelector(".bp_preview_panel_title a");
                 const linkedTitleOk = !!link &&
-                    link.getAttribute("href") ===
-                        "Preview-Relationships/#--informal-preview-used_target--statement" &&
-                    link.getAttribute("title") === "Definition 6.1" &&
-                    link.textContent === "Linked title";
+                    link.getAttribute("href").endsWith("#--informal-preview-group_peer_one--statement") &&
+                    link.getAttribute("title") === "group_peer_one" &&
+                    link.textContent.includes("Lemma");
                 panel.remove();
                 return (
                     defaultBehavior.mode === "pinned" &&
@@ -1169,6 +1183,7 @@ class TestGraphLayoutRuntime:
             const {blueprintPageRuntime: previewUtils} = await import('/-verso-data/blueprint-page-runtime.mjs');
             const {disposePageUi} = await import('/-verso-data/Commands/page-ui-vir.mjs');
             const graph = await import('/-verso-data/Commands/graph.mjs');
+            const {getGraphData} = await import('/-verso-data/blueprint-graph-core.mjs');
             const host = document.createElement('div');
             host.textContent = 'Keep this content';
             document.body.appendChild(host);
@@ -1176,7 +1191,7 @@ class TestGraphLayoutRuntime:
                 graph.renderGraphBlock(block, {previewUtils}),
                 graph.renderGraphs(block, {previewUtils}),
                 graph.bindGraphs(previewUtils, {root: block}),
-                graph.renderGraphData(host, block.__bpGraphController.state.graphData, {previewUtils})
+                graph.renderGraphData(host, getGraphData(block), {previewUtils})
             ]);
             disposePageUi();
             const [one, many, bound, created] = await pending;

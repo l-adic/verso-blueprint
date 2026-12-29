@@ -38,6 +38,15 @@ private def indexDefaults (rows : Js.Array Js.Any) : RuntimeM Js.Object := do
     (Js.Object.Key.ofJs label).set index entry
   return index
 
+/-- The selected entry owns both the preview body and its navigation target.
+Visible captions need not be unique. -/
+def entryTarget (key : String) (entry : Js.Any) : RuntimeM InlinePreviewTarget := do
+  let title := Informal.BrowserString.trim (← jsStringField entry "title")
+  let label ← jsStringField? entry "authoredLabel"
+  return { InlinePreviewTarget.manifestBacked key title with
+    headerLabel? := label
+    headerHref? := ← jsStringField? entry "href" }
+
 /-- Only declaration docstrings arrive before the site has selected its
 defaults. Resolve those labels when Cast renders them, sharing the index
 across portals. Direct-key previews never build it. -/
@@ -55,11 +64,7 @@ def docstringTargets (bridge : HostBridge) :
     let name ← jsStr label
     unless ← Js.Object.hasOwn index name do return none
     let entry ← Js.Object.get index name
-    let title ← jsStringField entry "title"
-    let display ← jsStringField entry "authoredLabel"
-    let key ← jsStringField entry "key"
-    return some { InlinePreviewTarget.manifestBacked key (if title.isEmpty then display else title) with
-      headerLabel? := some display
-      headerHref? := ← jsStringField? entry "href" }
+    let target ← entryTarget (← jsStringField entry "key") entry
+    return some { target with title := target.titleOr (target.headerLabel?.getD label) }
 
 end VersoBlueprint.Vir.Manifest

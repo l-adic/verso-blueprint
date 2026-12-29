@@ -29,6 +29,10 @@ structure InlinePreviewTarget where
   eyebrow? : Option String := none
   status? : Option (String × String × String) := none
 
+/-- Use the surface's own caption if this entry has no title. -/
+def InlinePreviewTarget.titleOr (target : InlinePreviewTarget) (fallback : String) : String :=
+  if target.title.isEmpty then fallback else target.title
+
 /-- Build a target whose trigger id and manifest lookup key are the same. -/
 def InlinePreviewTarget.manifestBacked (lookupKey title : String) : InlinePreviewTarget :=
   { triggerId := lookupKey, title, lookupKey? := some lookupKey }

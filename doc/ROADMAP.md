@@ -61,10 +61,10 @@ widgets (see [Shared rendering plan](./DESIGN_RATIONALE.md#shared-rendering-plan
 
 Open work:
 
-- [ ] **Navigation and Markdown in typed popups:** resolve docstring references
-  through the manifest in the current document (valid destination link,
-  keyboard-accessible preview-only control, or text), test Tab/Escape/focus
-  restoration, and align Markdown token hovers and links.
+- [ ] **Navigation and Markdown in typed popups:** Cast docstrings and graph
+  previews now derive destinations from the selected manifest entry. Check
+  Tab order and focus restoration for preview-only controls, and align
+  Markdown token hovers and links.
 - [ ] **Move beyond the [multi-block SSR fixture](./DESIGN_RATIONALE.md#shared-rendering-plan):**
   choose a build-time insertion point and handle folded blocks, custom
   headers and selective hydration. Compare build
@@ -122,7 +122,9 @@ Update or remove each row when the second implementation disappears (see
 ### Data Model and Authoring Gaps
 
 - Remove the remaining duplicate data and processing steps
-  - dependency graph page JSON repeating preview fields from the manifest
+  - dependency graph page JSON repeating preview fields from the manifest.
+    The preview uses only the key. Audit the remaining layout, legend and
+    export readers before dropping fields from graph data.
   - server-rendered pages repeating per-link preview attributes and
     code-summary templates repeating manifest declaration data
   - `authoredLabel` duplicating `label`, and graft-only folding flags
