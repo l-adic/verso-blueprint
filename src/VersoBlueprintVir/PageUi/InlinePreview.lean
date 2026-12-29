@@ -184,7 +184,7 @@ private def InlineCtx.showChildForKey (ctx : InlineCtx) (childSurface : PreviewS
     if !titleOverride.isEmpty then return titleOverride
     let rawTitle ← getAttrTrimmed trigger "data-bp-preview-title"
     return if rawTitle.isEmpty then key else rawTitle
-  ctx.child.resolve lookupKey isCurrent (panelKey := "child") fun content _ => do
+  ctx.child.resolve lookupKey isCurrent fun content _ => do
     ctx.stateRef.modify InlinePopupState.commitChildShow
     cancelTimerRef ctx.mainHideTimerRef
     cancelTimerRef ctx.childHideTimerRef
@@ -242,7 +242,7 @@ private def InlineCtx.showMainFromTrigger (ctx : InlineCtx) (trigger : Element) 
     return ()
   ctx.cancelMainHide
   let isCurrent ← mainSurface.beginRequest
-  ctx.main.resolve lookupKey isCurrent (panelKey := "main") fun content _ => do
+  ctx.main.resolve lookupKey isCurrent fun content _ => do
     cancelTimerRef ctx.mainHideTimerRef
     ctx.hideChild
     ctx.stateRef.modify fun s => s.commitMainShow key

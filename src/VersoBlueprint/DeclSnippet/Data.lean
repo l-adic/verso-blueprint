@@ -722,12 +722,11 @@ private def renderMemberHtml [Monad m] [MonadStateOf (Verso.Code.Hover.State Htm
       ]
 
 private def renderSectionHtml? [Monad m] [MonadStateOf (Verso.Code.Hover.State Html) m]
-    (exports : DenseSubVersoExport) (declName : Name) (sec : ManualDeclSection) :
+    (exports : DenseSubVersoExport) (sec : ManualDeclSection) :
     m (Option Html) := do
-  let labelId := Informal.externalDeclSectionLabelId declName sec.label
   let heading : Html :=
-    .element "p" #[("class", "bp_external_decl_section_label"), ("id", labelId)] (.text sec.label)
-  let groupAttrs := #[("class", "bp_external_decl_section"), ("role", "group"), ("aria-labelledby", labelId)]
+    .element "p" #[("class", "bp_external_decl_section_label")] (.text sec.label)
+  let groupAttrs := #[("class", "bp_external_decl_section"), ("role", "group"), ("aria-label", sec.label)]
   if !sec.parents.isEmpty then
     let rows ← sec.parents.mapM fun rootId => do
       let parentHtml ← highlightedRootToHtml exports rootId
@@ -754,7 +753,7 @@ def renderDeclSnippetHtmlWithHovers [Monad m] [MonadStateOf (Verso.Code.Hover.St
   let docstring := renderDocstringBlocksHtml snippet.docstring?
   let mut sections : Array Html := #[]
   for sec in snippet.sections do
-    if let some secHtml ← renderSectionHtml? exports declName sec then
+    if let some secHtml ← renderSectionHtml? exports sec then
       sections := sections.push secHtml
   let badgeHtml : Html := match badge? with
     | some badge => badge.renderHtml

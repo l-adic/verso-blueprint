@@ -214,7 +214,6 @@ def TypedPreviews.resolve
     (lookupKey : String)
     (isCurrent : DomM Bool)
     (display : PreviewContent → String → DomM Unit)
-    (panelKey : String := "main")
     (showBodyless : Bool := true)
     (onCommitted : DomM Unit := pure ()) : DomM Unit := do
   let { bridge, castStateRef, portalTarget?, .. } := previews
@@ -248,7 +247,7 @@ def TypedPreviews.resolve
       if !items.isEmpty then
         return ← whenReactHostReady bridge isCurrent (onFail := showHtml "" title) do
           withRequests bridge isCurrent (← items.mapM (requestRow previews)) fun
-            | some rows => render fun cast => renderDeclList cast rows panelKey
+            | some rows => render fun cast => renderDeclList cast rows
             | none => showHtml "" title
       if let some loc ← decodeTypedBody? entry then
         return ← whenReactHostReady bridge isCurrent (onFail := showHtml "" title) do

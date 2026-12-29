@@ -321,7 +321,7 @@ private def RelationCtx.activateRow (ctx : RelationCtx) (v : RelationView) (row 
   if row.previewKey.isEmpty then
     ctx.fitHeight v
     return ()
-  ctx.typed.resolve row.previewKey isCurrent (panelKey := "relation")
+  ctx.typed.resolve row.previewKey isCurrent
     (onCommitted := ctx.fitHeight v)
     fun content title => v.surface.replace (if title.isEmpty then row.title else title) content
 

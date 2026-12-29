@@ -9,7 +9,6 @@ module
 public import Lean
 public import Verso
 public import VersoManual
-public import VersoBlueprint.Lib.HtmlId
 public import VersoBlueprintRuntime.DeclSnippet
 
 public section
@@ -94,10 +93,6 @@ def muteSignatureNamespace (name : Name) (html : ExternalDeclHtml) : ExternalDec
         .element "span" attrs muted
       else .element "span" attrs (.text t)
     | other => pure other
-
-/-- Stable HTML element id for an external declaration subsection heading (`aria-labelledby`). -/
-def externalDeclSectionLabelId (decl : Name) (title : String) : String :=
-  Informal.HtmlId.prefixed "bp-external-decl-section" s!"{decl.toString}:{title}"
 
 /-- A declaration row's status: its mark, as headings and the Lean code popup show it,
 and a tooltip saying what the mark means. Shared with the VIR browser renderer. -/

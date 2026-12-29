@@ -694,7 +694,7 @@ def test_decl_snippet_popup_renders_via_verso_cast_react_and_caches_chunks(page,
         expect(stage_root).to_be_visible(timeout=10000)
         expect(stage_root.locator(".bp_external_decl_header_status")).to_have_count(1)
         expect(stage_root.locator(".bp_external_decl_header_status").first).to_have_attribute("title", re.compile(r"^complete: "))
-        expect(stage_root.locator(".bp_external_decl_section[role='group'][aria-labelledby]").first).to_be_visible()
+        expect(stage_root.get_by_role("group", name="Constructors", exact=True)).to_be_visible()
         expect(stage_root.locator(".constructor").first).to_be_visible()
         expect(stage_root.locator(".docs .vir-verso-bare").first).to_be_visible()
         # Reusing the panel keeps the same portal layer DOM node and leaves no stale tooltips.

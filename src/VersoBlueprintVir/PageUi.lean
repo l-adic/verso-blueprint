@@ -77,7 +77,7 @@ def PageController.createSurface (ctrl : PageController) (opts : Js.Any) : DomM 
   createExternalSurface ctrl.typed.bridge ctrl.tracker ctrl.registry ctrl.scope
     (fun key isCurrent display =>
       -- The graph opens nothing for a node without a preview body.
-      ctrl.typed.resolve key isCurrent display (panelKey := "surface") (showBodyless := false))
+      ctrl.typed.resolve key isCurrent display (showBodyless := false))
     opts
 
 def PageController.bindAnchoredPopover (ctrl : PageController) (opts : Js.Any) : DomM Js.Any :=

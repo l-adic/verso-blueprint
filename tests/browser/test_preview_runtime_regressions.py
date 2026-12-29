@@ -405,8 +405,22 @@ class TestPreviewRuntimeRegressions:
         labels = {label.strip() for label in section_labels.all_text_contents()}
         assert {"Fields", "Methods", "Constructors", "Extends"} <= labels
 
-        groups = page.locator(".bp_external_decl_section[role='group'][aria-labelledby]")
+        groups = page.locator(".bp_external_decl_section[role='group']")
         expect(groups).to_have_count(section_labels.count())
+        for group in groups.all():
+            label = group.locator(":scope > .bp_external_decl_section_label")
+            expect(group).to_have_accessible_name(label.inner_text().strip())
+
+    def test_repeated_declaration_sections_keep_local_names(self, server: str, page: Page):
+        page.goto(f"{server}/Code-Panels/")
+        # The same declaration occurs in a code panel and a separate example.
+        # Neither group should share a label ID with the other one.
+        stages = page.locator('[data-decl="PreviewRuntimeShowcase.CodePanelDecls.PreviewStage"]')
+        assert stages.count() >= 2
+        for stage in stages.all():
+            expect(stage.locator(".bp_external_decl_section")).to_have_accessible_name("Constructors")
+        ids = page.locator(".bp_external_decl_section_label[id]").evaluate_all("els => els.map(el => el.id)")
+        assert len(set(ids)) == len(ids)
 
     def test_inline_docstringed_constructs_showcase(self, server: str, page: Page):
         errors = record_runtime_errors(page)

@@ -6,7 +6,6 @@ Author: Emilio J. Gallego Arias
 module
 
 public import VersoBlueprintRuntime.DeclSnippet
-import VersoBlueprint.Lib.HtmlId
 public import VersoBlueprintVir.Manual
 
 /-!
@@ -161,11 +160,9 @@ private def renderMember
 private def renderSection
     (cast : CastRenderState)
     (exports : DenseSubVersoExport)
-    (panelKey decl : String)
-    (rowIdx idx : Nat)
+    (idx : Nat)
     (sec : ManualDeclSection) : ReactM (Option Node) := do
   let key := s!"sec:{idx}"
-  let labelId := Informal.HtmlId.prefixed "bp-popup-decl-section" s!"{panelKey}:{decl}:{sec.label}:{rowIdx}:{idx}"
   let mut rows : Array Node := #[]
   if !sec.parents.isEmpty then
     let mut parentItems : Array Node := #[]
@@ -188,11 +185,11 @@ private def renderSection
     "key" := (← JsValue.ofString key),
     "className" := (← js#"bp_external_decl_section"),
     "role" := (← js#"group"),
-    "aria-labelledby" := (← JsValue.ofString labelId)
+    "aria-label" := (← JsValue.ofString sec.label)
   }
   return some (← jsx%{
     <div @props={groupProps}>
-      <p key="label" className="bp_external_decl_section_label" id={← JsValue.ofString labelId}>{ProofWidgets.Html.text sec.label}</p>
+      <p key="label" className="bp_external_decl_section_label">{ProofWidgets.Html.text sec.label}</p>
       {Js.Array.ofArray rows}
     </div>
   })
@@ -203,8 +200,6 @@ def renderDeclSnippet
     (cast : CastRenderState)
     (exports : DenseSubVersoExport)
     (snippet : ManualDeclSnippet)
-    (panelKey : String := "main")
-    (rowIdx : Nat := 0)
     (badge? : Option DeclHeaderBadge := none)
     (origin? : Option DeclHeaderOrigin := none)
     (includeStylesheet : Bool := true) : ReactM Node := do
@@ -219,7 +214,7 @@ def renderDeclSnippet
   if let some docNode ← renderDocBlocks? cast "doc" snippet.docstring? (wrapDocs := false) then
     bodyChildren := bodyChildren.push docNode
   for idx in [:snippet.sections.size] do
-    if let some secNode ← renderSection cast exports panelKey snippet.decl rowIdx idx snippet.sections[idx]! then
+    if let some secNode ← renderSection cast exports idx snippet.sections[idx]! then
       bodyChildren := bodyChildren.push secNode
   let rootProps ← js%{
     "className" := (← JsValue.ofString s!"declaration decl {pres.kindClass}"),
@@ -250,14 +245,13 @@ into a `<ul class="bp_code_hover_list bp_external_decl_list">` React tree with o
 VersoCast stylesheet and zero HTML string splicing. -/
 def renderDeclList
     (cast : CastRenderState)
-    (rows : Array LoadedDeclRow)
-    (panelKey : String := "main") : ReactM Node := do
+    (rows : Array LoadedDeclRow) : ReactM Node := do
   let mut items : Array Node := #[]
   for h : idx in [:rows.size] do
     let key := s!"row:{idx}"
     match rows[idx] with
     | .snippet (exports, snippet) badge? origin? =>
-      let declNode ← renderDeclSnippet cast exports snippet panelKey idx badge? origin?
+      let declNode ← renderDeclSnippet cast exports snippet badge? origin?
         (includeStylesheet := false)
       items := items.push (← jsx%{
         <li key={← JsValue.ofString key} className="bp_external_decl_item bp_external_decl_item_rendered">
