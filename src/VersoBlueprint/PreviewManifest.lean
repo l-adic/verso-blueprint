@@ -742,9 +742,7 @@ public def writeBlueprintRuntimeModules (dataDir : System.FilePath) : IO Unit :=
     ("programPack", toJson ("../" ++ site.programPacks[0]!)),
     ("entries", Json.mkObj [
       ("externalMarkup", toJson (`VersoBlueprint.ExternalMarkup.selectMarkup).toString),
-      ("htmlId", toJson (`VersoBlueprint.HtmlId.encode).toString),
-      -- Browser-only bindings must not enter the native generator's imports.
-      ("manifestResolveLabel", toJson "VersoBlueprint.Manifest.resolveLabel")])]
+      ("htmlId", toJson (`VersoBlueprint.HtmlId.encode).toString)])]
   writeDataFile dataDir "Commands/blueprint-vir.mjs" ("export default " ++ config.compress ++ ";\n")
 
 /--

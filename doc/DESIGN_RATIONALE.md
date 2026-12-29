@@ -518,7 +518,7 @@ listed under Data Model and Status Semantics in the [roadmap](ROADMAP.md).
 | Typed preview bodies | Preview-data emission | content-hashed chunks in `-verso-data/bodies/`, stored through `previewBodyStore` | browser typed popups, grafts, Slides |
 | Manual Blueprint styles | Extensions register marked rules. `withBlueprintCascade` owns their order at emission. | One `-verso-data/blueprint-<digest>.css` per HTML layout with marked rules. Each page links the file at the same cascade position. | Manual pages, including copied sites |
 | VIR program and runtime | `VersoBlueprintVir.resources.forSite` | `-verso-data/vir/<content id>.virres` and the runtime directory `-verso-data/vir/<content id>/` | browser runtime |
-| Manifest lookup precedence | `VersoBlueprint.Runtime.ManifestPolicy` | Derived at lookup from preview keys, labels, facets and defaults using the shared `EntryKind`. Both resolvers use `indexLabelsM` to group canonical and authored labels in manifest order. On first fallback VIR replaces the file’s preview array reference with an index of the same objects. | VIR page clients and the native resolver |
+| Manifest lookup precedence | `PreviewManifest.SiteNode.defaultKey?` | Generation selects the default preview for a node. Direct links carry its key. For declaration docstrings captured before this decision, `VersoBlueprint.Vir.Manifest` indexes the same default rows on first use. The canonical name identifies a row. Its authored spelling is display text. | Cast and inline panels |
 | Interaction state | Browser runtime | DOM state, plus runtime references for behaviour, React roots and request generations | previews, panels, graph controls, custom wrappers |
 
 Intentional projections, each kept for the reason given:
