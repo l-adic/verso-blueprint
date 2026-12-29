@@ -40,7 +40,7 @@ def usesAssetBundle : Informal.Commands.BlueprintAssetBundle :=
 /-- A prose reference previews its target block, named and marked as its heading is: the
 popup's header is the target itself, linked, with its label in the tooltip. Native HTML and
 typed preview bodies emit the same trigger. -/
-def RenderingResolution.Reference.previewTarget
+private def RenderingResolution.Reference.previewTarget
     (reference : RenderingResolution.Reference) (state : TraverseState) (label : Data.Label)
     (key : PreviewKey) : HoverRender.InlinePreviewTarget :=
   let status? := (Informal.TraversalIndex.Nodes.capturedData? state label).map fun data =>
@@ -51,6 +51,16 @@ def RenderingResolution.Reference.previewTarget
     headerLabel? := some (Data.Label.publicString label)
     headerHref? := reference.href
     status? }
+
+/-- A selected reference has the same label, link and trigger in native and typed output. -/
+def RenderingResolution.Reference.resolved
+    (reference : RenderingResolution.Reference) (state : TraverseState) (label : Data.Label)
+    (selected : Option PreviewKey) : VersoBlueprint.PreviewBody.ResolvedReference where
+  label := label.toString (escape := false)
+  href := reference.href
+  trigger := match selected with
+    | some key => (reference.previewTarget state label key).attrs
+    | none => #[]
 
 open Verso.Doc.Html in
 /-- Render authored references with checked semantics and the selected output's
@@ -65,12 +75,10 @@ private def informalReferenceToHtml (renderPreview : PreviewResources.Render := 
       let some reference ← ExtensionDecode.report? (RenderingResolution.reference state label)
         | pure .empty
       let content ← if inlines.isEmpty then pure #[.text reference.title] else inlines.mapM goI
-      let node := HoverRender.referenceLink (label.toString (escape := false)) reference.href (.seq content)
-      let content := PreviewResources.select renderPreview reference.previewKeys
-        (fun key => HoverRender.inlinePreviewTargetNode node (reference.previewTarget state label key))
-        (fun _ => node)
-        (defaultOnly := true)
-      return html%{<span>{content}</span>}
+      let render (key? : Option PreviewKey) :=
+        HoverRender.referenceHtml (reference.resolved state label key?) content
+      return PreviewResources.select renderPreview reference.previewKeys
+        (fun key => render (some key)) (fun _ => render none) (defaultOnly := true)
 
 @[inline_extension Inline.informal]
 def Inline.informal.descr : InlineDescr where

@@ -53,10 +53,7 @@ Returns the title for references written without text. -/
 def reference (state : TraverseState) (available : PreviewKey → Bool) (label : Data.Label) :
     Except String (ResolvedReference × String) := do
   let target ← RenderingResolution.reference state label
-  let trigger := match target.previewKeys.find? available with
-    | some key => (target.previewTarget state label key).attrs
-    | none => #[]
-  return ({ label := label.toString (escape := false), href := target.href, trigger }, target.title)
+  return (target.resolved state label (target.previewKeys.find? available), target.title)
 
 /-- A citation as Manual inlines with ordinary bibliography links, in the shared layout. -/
 def cite (state : TraverseState) (cfg : Cite.CiteInlineData)
@@ -138,8 +135,7 @@ def resolvedReferenceDescr : InlineDescr where
     let some (reference : ResolvedReference) ← ExtensionDecode.decode? data
         (fun error => s!"Malformed resolved reference ({error}): {data}")
       | pure .empty
-    let link := HoverRender.referenceLink reference.label reference.href (.seq (← content.mapM goI))
-    return .element "span" #[] (HoverRender.inlinePreviewTrigger reference.trigger link)
+    return HoverRender.referenceHtml reference (← content.mapM goI)
 
 /-- Render a typed body as its native HTML. `hasTexPrelude` says whether the site that
 generated it has a project TeX prelude, as math needs to know. -/

@@ -61,6 +61,12 @@ private structure InlinePanel where
 /-- Each inline surface owns one Cast portal outside its scrolling body. -/
 private def mountInlinePanel (page : PreviewData) (registry : DismissRegistry)
     (shell : PreviewPanel) (onHide : DomM Unit := pure ()) : DomM InlinePanel := do
+  -- Activating a preview-only reference moves focus here. The next Tab can
+  -- then reach links in the panel, and Escape restores the initiating control.
+  let titleId := (← getAttr shell.panel "id") ++ "-title"
+  setAttr shell.title "id" titleId
+  setAttr shell.panel "aria-labelledby" titleId
+  setAttr shell.panel "tabindex" "-1"
   let layer ← createEl (← Document.current) "div" "bp_preview_panel_portal"
   let _ ← shell.panel.appendChild layer
   let trigger ← RuntimeRef.new (none : Option Element)
@@ -106,7 +112,7 @@ private def bindPanelTokenHover (scope : DomScope) (panel : Element) : DomM Unit
       if let some tok ← closestEl target ".hl.lean .token[data-binding]" then
         applyBindingHighlight panel (← getAttr tok "data-binding") false
 
-private def InlineCtx.showFromTrigger (ctx : InlineCtx) (trigger : Element) (child : Bool) : DomM Unit := do
+private def InlineCtx.showFromTrigger (ctx : InlineCtx) (trigger : Element) (child activate : Bool) : DomM Unit := do
   let selected := if child then ctx.child else ctx.main
   let surface := selected.surface
   let lookupKey ← getAttrTrimmed trigger "data-bp-preview-key"
@@ -128,8 +134,11 @@ private def InlineCtx.showFromTrigger (ctx : InlineCtx) (trigger : Element) (chi
     let rawTitle ← getAttrTrimmed trigger "data-bp-preview-title"
     let heading := if !rawTitle.isEmpty then rawTitle else if !title.isEmpty then title else lookupKey
     surface.showResolved heading content (some trigger)
+    -- Do not reclaim focus if the reader tabbed away during a cold load.
+    if activate && (← isCurrent) && (← matchesSel trigger ":focus-within") then
+      focusElement surface.panel
 
-private def InlineCtx.handleTriggerEnter (ctx : InlineCtx) (ev : Event) : DomM Unit := do
+private def InlineCtx.handleTriggerEnter (ctx : InlineCtx) (activate : Bool) (ev : Event) : DomM Unit := do
   let some trigger ← resolveInlineTrigger ev | return ()
   if ← isDismissalTransfer ev then return ()
   -- Only entry cancels a pending hide. A later response must respect any
@@ -137,7 +146,7 @@ private def InlineCtx.handleTriggerEnter (ctx : InlineCtx) (ev : Event) : DomM U
   ctx.main.timer.cancel
   let child ← ctx.triggerInsidePanels trigger
   if child then ctx.child.timer.cancel
-  ctx.showFromTrigger trigger child
+  ctx.showFromTrigger trigger child activate
 
 private def InlineCtx.handleTriggerLeave (ctx : InlineCtx) (ev : Event) : DomM Unit := do
   let some trigger ← resolveInlineTrigger ev | return ()
@@ -194,8 +203,13 @@ def mountInlinePreview
     removeAttr mainPanel.panel "data-bp-inline-host"
   let ctx : InlineCtx := { main, child }
 
-  scope.on doc "mouseover" ctx.handleTriggerEnter
-  scope.on doc "focusin" ctx.handleTriggerEnter
+  scope.on doc "mouseover" (ctx.handleTriggerEnter false)
+  scope.on doc "focusin" (ctx.handleTriggerEnter false)
+  scope.on doc "click" fun ev => do
+    if ← ev.getDefaultPrevented then return ()
+    let some target ← eventTarget? ev | return ()
+    if (← closestEl target "button.bp_preview_only").isSome then
+      ctx.handleTriggerEnter true ev
   scope.on doc "mouseout" ctx.handleTriggerLeave
   scope.on doc "focusout" ctx.handleTriggerLeave
 

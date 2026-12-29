@@ -61,10 +61,8 @@ widgets (see [Shared rendering plan](./DESIGN_RATIONALE.md#shared-rendering-plan
 
 Open work:
 
-- [ ] **Navigation and Markdown in typed popups:** resolve docstring references
-  through the manifest in the current document (valid destination link,
-  keyboard-accessible preview-only control, or text), test Tab/Escape/focus
-  restoration, and align Markdown token hovers and links.
+- [ ] **Markdown in typed popups.** Align Markdown token hovers and links
+  with the [reference behavior in native HTML and Cast](./guides/rendering-and-reuse.md).
 - [ ] **Move beyond the [multi-block SSR fixture](./DESIGN_RATIONALE.md#shared-rendering-plan):**
   choose a build-time insertion point and handle folded blocks, custom
   headers and selective hydration. Compare build
@@ -116,15 +114,17 @@ Update or remove each row when the second implementation disappears (see
 | Remaining overlap | Where it lives | Removal criterion |
 | --- | --- | --- |
 | Manifest transport | `preview-runtime-data.mjs` still indexes the manifest and fragments by key. Lean selects defaults at generation and reads them in VIR. | Consolidate access to loaded entries as the remaining fragment readers retire. Preserve demand loading and shared retry behavior. |
-| Declaration and reference markup | Native `DeclSnippet.renderDeclSnippetHtmlWithHovers` / `PreviewBody.resolvedReferenceDescr` vs VIR `DeclSnippet.renderDeclSnippet` / `Manual.renderReference` | Pilot the [shared renderer](DESIGN_RATIONALE.md#shared-rendering-plan) on one complete block with readable static HTML, matching links/labels, keyboard nav, and destination-local hovers before deleting native markup. |
+| Declaration markup | Native `DeclSnippet.renderDeclSnippetHtmlWithHovers` and VIR `DeclSnippet.renderDeclSnippet` | Pilot the [shared renderer](DESIGN_RATIONALE.md#shared-rendering-plan) on one complete block with readable static HTML, matching links/labels, keyboard nav, and destination-local hovers before deleting native markup. |
 | Rich extensions separate delivery path | `PreviewManifest` fragments, `PreviewSurface.renderContent`, `DeclSnippet.renderDeclList`, `Graft.RenderContext` | Add typed renderers for remaining kinds; remove the HTML store and insertion paths together. |
 
 ### Data Model and Authoring Gaps
 
 - Remove the remaining duplicate data and processing steps
   - dependency graph page JSON repeating preview fields from the manifest
-  - server-rendered pages repeating per-link preview attributes and
-    code-summary templates repeating manifest declaration data
+  - native pages and typed prose repeating the preview header on each
+    reference. `ResolvedReference.render` now owns the markup. Keep the
+    visible link and authored text when reducing the stored attributes.
+  - code-summary templates repeating manifest declaration data
   - `authoredLabel` duplicating `label`, and graft-only folding flags
     (`foldCodeBlock`, `foldProofBlock`, `relationPanelsOpenOnHover`) on entries
   - restore imported hover docstrings inside `module` chapters once the

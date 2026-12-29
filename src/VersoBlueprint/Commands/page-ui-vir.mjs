@@ -191,8 +191,8 @@ function installLazyBootstrap(page) {
   const onClick = (ev) => {
     const target = ev.target;
     if (!(target instanceof Element)) return;
-    const chip = target.closest(".bp_relation_wrap > button.bp_relation_chip");
-    if (!chip) return;
+    const chip = target.closest(".bp_relation_wrap > button.bp_relation_chip, .bp_inline_preview_ref > button.bp_preview_only");
+    if (!chip || ev.defaultPrevented) return;
     ev.preventDefault();
     const detail = ev.detail;
     wakeAnd(() => {

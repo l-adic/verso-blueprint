@@ -249,10 +249,12 @@ Every inline preview trigger carries one `data-bp-preview-key`. Two links to
 the same body share that key. Placement, dismissal and focus follow the
 active element, so leaving an earlier link cannot close the later one.
 
-Cast renders a matching reference with the same `InlinePreviewTarget`
-attributes as typed prose. A destination becomes a keyboard-accessible link.
-A missing target leaves readable text with no trigger. Neither case starts
-another program call or a manifest fetch.
+`ResolvedReference.render` selects the same element for native HTML and
+Cast. A destination gives a link. A preview with no destination gives a
+button. A missing target leaves the authored text with no trigger.
+Focus opens a preview. Activating its button moves focus to the panel
+only if the reader is still on the same trigger when the body arrives.
+Escape restores the control that opened it.
 Direct key lookups skip the index. All the portals of one page share it
 until the page is disposed.
 
