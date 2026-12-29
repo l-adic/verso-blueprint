@@ -971,6 +971,34 @@ class TestGraphLayoutRuntime:
         assert metrics["panelWidth"] >= min(280, metrics["blockWidth"] * 0.75)
         assert metrics["leftDelta"] <= 1
 
+    def test_graph_node_keyboard_dismissal_returns_focus_to_the_svg(self, server: str, page: Page):
+        goto_graph_page(page, f"{server}/Dependency-Graph/")
+        wait_for_graph(page)
+        node = first_preview_node(page)
+        panel = page.locator(".bp_graph_preview").first
+        node.focus()
+        assert node.evaluate("""node => {
+            const press = (options, handled = false) => {
+                const event = new KeyboardEvent('keydown', {
+                    key: 'Enter', bubbles: true, cancelable: true, ...options
+                });
+                if (handled) event.preventDefault();
+                node.dispatchEvent(event);
+                return event.defaultPrevented;
+            };
+            // Even a pending selection owns Escape. All three Enter presses
+            // should leave Escape available to the containing page.
+            return [press({repeat: true}), press({isComposing: true}), press({}, true),
+                    press({key: 'Escape'})];
+        }""") == [False, False, True, False]
+        expect(panel).to_be_hidden()
+        node.press("Space")
+        expect(panel).to_be_visible()
+        panel.locator(".bp_preview_panel_close").focus()
+        page.keyboard.press("Escape")
+        expect(panel).to_be_hidden()
+        expect(node).to_be_focused()
+
     def test_graph_preview_defaults_to_pinned(self, server: str, page: Page):
         page.set_viewport_size({"width": 1400, "height": 900})
         goto_graph_page(page, f"{server}/Dependency-Graph/")
@@ -1058,25 +1086,17 @@ class TestGraphLayoutRuntime:
         assert page.evaluate(
             blueprint_render_api_script(
                 """
-                if (
-                    typeof api.normalizePreviewMode !== "undefined" ||
-                    typeof api.normalizePreviewPlacement !== "undefined" ||
-                    typeof api.readPanelBehavior !== "undefined"
-                ) {
-                    return false;
-                }
-                const panel = api.createPreviewPanel({ roleClass: "bp_test_panel", parent: document.body });
-                // Without the panel's own attributes the surface takes `defaults`.
-                panel.removeAttribute("data-bp-preview-mode");
-                panel.removeAttribute("data-bp-preview-placement");
-                const surface = api.createPreviewSurface({
-                    panel: panel,
-                    defaults: { mode: "pinned", placement: "anchored" }
-                });
-                if (!surface) return false;
-                const defaultBehavior = surface.behavior;
-                const panelBehavior = surface.setBehavior({ mode: "hover", placement: "docked" });
-                const fallbackBehavior = surface.setBehavior({ mode: "invalid", placement: "invalid" });
+                const surface = api.createPreviewSurface({mode: "pinned", placement: "anchored"});
+                const {panel} = surface;
+                const readBehavior = () => [
+                    panel.dataset.bpPreviewMode, panel.dataset.bpPreviewPlacement,
+                    panel.querySelector(".bp_preview_panel_close").hidden
+                ];
+                const initial = readBehavior();
+                surface.setBehavior({mode: "hover", placement: "docked"});
+                const changed = readBehavior();
+                surface.setBehavior({mode: "invalid", placement: "invalid"});
+                const fallback = readBehavior();
                 await new Promise(resolve => surface.showPreview({
                     previewKey: "group_peer_one--statement",
                     heading: "Linked title",
@@ -1090,20 +1110,10 @@ class TestGraphLayoutRuntime:
                         "Preview-Relationships/#--informal-preview-used_target--statement" &&
                     link.getAttribute("title") === "Definition 6.1" &&
                     link.textContent === "Linked title";
-                panel.remove();
                 return (
-                    defaultBehavior.mode === "pinned" &&
-                    defaultBehavior.placement === "anchored" &&
-                    defaultBehavior.isPinned &&
-                    defaultBehavior.isAnchored &&
-                    panelBehavior.mode === "hover" &&
-                    panelBehavior.placement === "docked" &&
-                    panelBehavior.isHover &&
-                    panelBehavior.isDocked &&
-                    fallbackBehavior.mode === "hover" &&
-                    fallbackBehavior.placement === "docked" &&
-                    fallbackBehavior.isHover &&
-                    fallbackBehavior.isDocked &&
+                    initial.join() === "pinned,anchored,false" &&
+                    changed.join() === "hover,docked,true" &&
+                    fallback.join() === changed.join() &&
                     linkedTitleOk
                 );
                 """
@@ -1131,6 +1141,18 @@ class TestGraphLayoutRuntime:
         assert any("/bodies/" in u for u in requests), requests
         assert not any("blueprint-html-cache.json" in u for u in requests), requests
         assert_no_runtime_errors(errors)
+
+    def test_graph_escape_cancels_the_first_request(self, server: str, page: Page):
+        goto_graph_page(page, f"{server}/Dependency-Graph/")
+        wait_for_graph(page)
+        node = preview_node_by_label(page, "nested_inner")
+        panel = page.locator(".bp_graph_preview").first
+        with hold_preview_response(page, "/bodies/", lambda: node.dispatch_event("click")):
+            expect(panel).to_be_hidden()
+            page.keyboard.press("Escape")
+        expect(panel).to_be_hidden()
+        node.dispatch_event("click")
+        expect(panel).to_contain_text("Nested inner preview definition.")
 
     def test_graph_reselecting_visible_node_supersedes_pending_preview(self, server: str, page: Page):
         goto_graph_page(page, f"{server}/Dependency-Graph/")

@@ -10,7 +10,6 @@ const {
   graphPackAttr,
   graphOptionsKey,
   graphLayoutMode,
-  readPreviewBehaviorDefaults,
   layoutGraphCanvas,
   load,
   graphNodeLabel,
@@ -310,35 +309,6 @@ function graphPreviewHeading(graphData, label, previewKey) {
   return graphTitle || String(label || "").trim();
 }
 
-// The canvas and the docked panel survive SVG replacement. Bind both once so
-// crossing from a new node to the panel cancels the same pending hide.
-function bindNodePreviews(graphRoot, graphState, previewController, previewKeyFor) {
-  return previewController.bindTriggers({
-    eventRoot: graphRoot,
-    triggerSelector: "g.node",
-    filterTrigger: node => !!previewKeyFor(node),
-    show: function (anchor) {
-      const previewKey = previewKeyFor(anchor);
-      if (!previewKey) return;
-      const label = graphNodeLabel(anchor);
-      // Reselecting the visible node must supersede any other pending preview.
-      previewController.showPreview({
-        previewKey,
-        heading: graphPreviewHeading(graphState.graphData, label, previewKey),
-        headingHref: graphPreviewHref(graphState.graphData, anchor, label, previewKey),
-        headingTitle: graphPreviewLinkTitle(graphState.graphData, label, previewKey),
-        anchor,
-        onShown: function () { graphState.previewActiveNode = anchor; }
-      });
-    },
-    hide: function () { previewController.hide(); },
-    getActiveTrigger: function () { return graphState.previewActiveNode; },
-    activateOnClick: true,
-    activateOnKeydown: true,
-    enterRequiresHover: true
-  });
-}
-
 function preparePreviewNodes(graphRoot, previewKeyFor) {
   graphRoot.querySelectorAll("svg g.node").forEach(function (node) {
     if (!previewKeyFor(node)) return;
@@ -357,7 +327,7 @@ function preparePreviewNodes(graphRoot, previewKeyFor) {
   });
 }
 
-function attachVariantSelectors(graphContainer, variantsByKey, activeVariant, onSelect, onHover, onHoverLeave) {
+function attachVariantSelectors(graphContainer, variantsByKey, activeVariant, onSelect, onHover) {
   if (!activeVariant) return;
   const mapNodeTargets = function (entries) {
     const out = new Map();
@@ -447,7 +417,6 @@ function attachVariantSelectors(graphContainer, variantsByKey, activeVariant, on
   svg.addEventListener("mouseleave", function () {
     const state = readVariantState();
     state.lastHoverNodeId = "";
-    if (typeof onHoverLeave === "function") onHoverLeave();
   });
 }
 
@@ -492,21 +461,6 @@ function bindOptionsPopover(previewUtils, graphBlock) {
   );
 }
 
-// Graph previews use the shared panel shell, built here so server-rendered and
-// runtime-built graph blocks get the same panels.
-function ensureGraphPreviewPanel(previewUtils, graphBlock, roleClass, closeLabel, behavior) {
-  const existing = graphBlock.querySelector("." + roleClass);
-  if (existing instanceof Element) return existing;
-  return previewUtils.createPreviewPanel({
-    document: graphBlock.ownerDocument,
-    parent: graphBlock,
-    roleClass: roleClass,
-    closeLabel: closeLabel,
-    mode: behavior.mode,
-    placement: behavior.placement
-  });
-}
-
 function selectDefault(select, attr, fallback) {
   if (!(select instanceof Element)) return fallback;
   return select.getAttribute(attr) || select.value || fallback;
@@ -536,65 +490,6 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
       const packInput = graphBlock.querySelector(".bp_graph_pack_input");
       const previewModeSelector = graphBlock.querySelector(".bp_graph_preview_mode_select");
       const previewPlacementSelector = graphBlock.querySelector(".bp_graph_preview_placement_select");
-      const previewPanelNode = ensureGraphPreviewPanel(
-        previewUtils, graphBlock, "bp_graph_preview", "Close informal preview", {
-          mode: selectDefault(previewModeSelector, "data-bp-graph-default-preview-mode", "pinned"),
-          placement: selectDefault(previewPlacementSelector, "data-bp-graph-default-preview-placement", "docked")
-        }
-      );
-      const previewPanelBehavior = readPreviewBehaviorDefaults(previewPanelNode, "pinned", "docked");
-      let previewController = null;
-      previewController = previewUtils.createPreviewSurface({
-        panel: previewPanelNode,
-        defaults: {
-          mode: previewPanelBehavior.mode,
-          placement: previewPanelBehavior.placement
-        },
-        onHide: function () {
-          graphState.previewActiveNode = null;
-        }
-      });
-      graphState.previewController = previewController;
-      const readPreviewMode = function () {
-        if (previewModeSelector) return previewModeSelector.value;
-        if (previewController && previewController.behavior) return previewController.behavior.mode;
-        return previewPanelBehavior.mode || "pinned";
-      };
-      const readPreviewPlacement = function () {
-        if (previewPlacementSelector) return previewPlacementSelector.value;
-        if (previewController && previewController.behavior) return previewController.behavior.placement;
-        return previewPanelBehavior.placement || "docked";
-      };
-      const setPreviewBehavior = function (nextMode, nextPlacement, options) {
-        const opts = options && typeof options === "object" ? options : {};
-        const behavior = previewController
-          ? previewController.setBehavior({ mode: nextMode, placement: nextPlacement })
-          : {
-            mode: nextMode || previewPanelBehavior.mode || "pinned",
-            placement: nextPlacement || previewPanelBehavior.placement || "docked"
-          };
-        const mode = behavior.mode;
-        const placement = behavior.placement;
-        if (previewPanelNode && !previewController) {
-          previewPanelNode.setAttribute("data-bp-preview-mode", mode);
-          previewPanelNode.setAttribute("data-bp-preview-placement", placement);
-        }
-        if (previewModeSelector) previewModeSelector.value = mode;
-        if (previewPlacementSelector) previewPlacementSelector.value = placement;
-        if (previewController) {
-          if (!opts.keepOpen) previewController.hide();
-        }
-        return behavior;
-      };
-      setPreviewBehavior(
-        previewModeSelector
-          ? (previewModeSelector.getAttribute("data-bp-graph-default-preview-mode") || previewModeSelector.value)
-          : (previewPanelBehavior.mode || "pinned"),
-        previewPlacementSelector
-          ? (previewPlacementSelector.getAttribute("data-bp-graph-default-preview-placement") || previewPlacementSelector.value)
-          : (previewPanelBehavior.placement || "docked"),
-        { keepOpen: true }
-      );
 
       const rawVariants = graphApiData.variants;
       const variants = rawVariants.map(function (variant) {
@@ -646,27 +541,48 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
       };
 
       const previewKeyFor = node => getActiveVariant().previewKeyByNodeId.get(graphNodeId(node));
-      const nodePreviewLifetime = previewController
-        ? bindNodePreviews(graphRoot, graphState, previewController, previewKeyFor)
-        : null;
+      const previewController = previewUtils.createPreviewSurface({
+        parent: graphBlock,
+        roleClass: "bp_graph_preview",
+        closeLabel: "Close informal preview",
+        mode: selectDefault(previewModeSelector, "data-bp-graph-default-preview-mode", "pinned"),
+        placement: selectDefault(previewPlacementSelector, "data-bp-graph-default-preview-placement", "docked"),
+        canvas: graphRoot,
+        requestFor(anchor) {
+          const previewKey = previewKeyFor(anchor);
+          if (!previewKey) return null;
+          const label = graphNodeLabel(anchor);
+          return {
+            previewKey, anchor,
+            heading: graphPreviewHeading(graphApiData, label, previewKey),
+            headingHref: graphPreviewHref(graphApiData, anchor, label, previewKey),
+            headingTitle: graphPreviewLinkTitle(graphApiData, label, previewKey)
+          };
+        }
+      });
+      const syncPreviewControls = () => {
+        const {bpPreviewMode, bpPreviewPlacement} = previewController.panel.dataset;
+        if (previewModeSelector) previewModeSelector.value = bpPreviewMode;
+        if (previewPlacementSelector) previewPlacementSelector.value = bpPreviewPlacement;
+      };
+      const setPreviewBehavior = (mode, placement) => {
+        previewController.setBehavior({mode, placement});
+        syncPreviewControls();
+        previewController.hide();
+      };
+      syncPreviewControls();
 
       const getActiveOptions = function () {
         return normalizeGraphOptions(activeOptions);
       };
 
-      const groupHoverPanel = ensureGraphPreviewPanel(
-        previewUtils, graphBlock, "bp_group_hover_preview", "Close group preview",
-        { mode: "pinned", placement: "docked" }
-      );
       let groupHoverGraphviz = null;
-      const groupHoverBehavior = readPreviewBehaviorDefaults(groupHoverPanel, "pinned", "docked");
-      let groupHoverController = null;
-      groupHoverController = previewUtils.createPreviewSurface({
-        panel: groupHoverPanel,
-        defaults: {
-          mode: groupHoverBehavior.mode,
-          placement: groupHoverBehavior.placement
-        },
+      const groupHoverController = previewUtils.createPreviewSurface({
+        parent: graphBlock,
+        roleClass: "bp_group_hover_preview",
+        closeLabel: "Close group preview",
+        mode: "pinned",
+        placement: "docked",
         renderBody: function (body, variant) {
           const width = Math.max(320, body.clientWidth || 0);
           const height = Math.max(220, body.clientHeight || 0);
@@ -684,27 +600,13 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
         margin: 10,
         offset: 10,
         onHide: function () {
-          graphState.groupHoverAnchorNode = null;
           graphState.groupHoverShownKey = "";
           graphState.groupHoverShownNodeId = "";
         }
       });
       graphState.groupHoverController = groupHoverController;
-      const groupHoverLifetime = groupHoverController
-        ? groupHoverController.bindTriggers({
-          hide: function () {
-            if (groupHoverController) groupHoverController.hide();
-          },
-          getActiveTrigger: function () { return graphState.groupHoverAnchorNode; }
-        })
-        : {
-          cancelHide: function () {},
-          scheduleHide: function () {}
-        };
 
       const showGroupHoverPreview = function (nodeId, nextKey, anchorNode) {
-        if (!groupHoverController) return;
-        groupHoverLifetime.cancelHide();
         if (activeKey !== "group") {
           groupHoverController.hide();
           return;
@@ -722,10 +624,9 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
           groupHoverController.position(anchorNode);
           return;
         }
-        graphState.groupHoverAnchorNode = anchorNode instanceof Element ? anchorNode : null;
         graphState.groupHoverShownKey = nextKey;
         graphState.groupHoverShownNodeId = nodeId;
-        groupHoverController.show("Preview: " + variant.label, variant, graphState.groupHoverAnchorNode);
+        groupHoverController.show({heading: "Preview: " + variant.label, content: variant, anchor: anchorNode});
       };
 
       const switchVariant = function (nextKey) {
@@ -779,8 +680,8 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
         graphState.renderToken += 1;
         const renderToken = graphState.renderToken;
         syncLegend(graphBlock, activeVariant.key);
-        nodePreviewLifetime?.hide();
-        if (groupHoverController) groupHoverController.hide();
+        previewController.hide();
+        groupHoverController.hide();
         layoutGraphCanvas(graphRoot, graphState, opts);
         const width = graphRoot.clientWidth;
         const height = graphRoot.clientHeight;
@@ -789,16 +690,13 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
           if (signal.aborted || graphState.renderToken !== renderToken) return;
           if (graphState.renderFinalizedToken === renderToken) return;
           graphState.renderFinalizedToken = renderToken;
-          if (previewController) preparePreviewNodes(graphRoot, previewKeyFor);
+          preparePreviewNodes(graphRoot, previewKeyFor);
           attachVariantSelectors(
             graphContainer,
             variantsByKey,
             activeVariant,
             switchVariant,
-            showGroupHoverPreview,
-            groupHoverBehavior.isHover && groupHoverController
-              ? function () { groupHoverLifetime.scheduleHide(); }
-              : null
+            showGroupHoverPreview
           );
         };
 
@@ -839,8 +737,8 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
         optionsPopover?.close();
       });
       listen(packInput, () => switchPack(packInput.checked));
-      listen(previewModeSelector, () => setPreviewBehavior(previewModeSelector.value, readPreviewPlacement()));
-      listen(previewPlacementSelector, () => setPreviewBehavior(readPreviewMode(), previewPlacementSelector.value));
+      listen(previewModeSelector, () => setPreviewBehavior(previewModeSelector.value));
+      listen(previewPlacementSelector, () => setPreviewBehavior(undefined, previewPlacementSelector.value));
 
       const action = update => (...args) => {
         if (!signal.aborted) update(...args);
@@ -1138,18 +1036,18 @@ function normalizeGraphRenderArgs(root, options) {
 async function renderBlocks(previewUtils, blocks, options, pageReady = mountGraphPage(previewUtils)) {
   // The synchronous claim succeeded. Use its lifetime even if VIR never mounts.
   const signal = previewUtils.pageSignal();
-  let page;
+  let mountSignal;
   try {
-    [page] = await Promise.all([pageReady, ensureGraphRuntimeLibraries(options)]);
+    [mountSignal] = await Promise.all([pageReady, ensureGraphRuntimeLibraries(options)]);
   } catch (error) {
     if (signal.aborted) return [];
     blocks.forEach(showGraphLoadError);
     throw error;
   }
-  if (!page || page.signal.aborted) return [];
+  if (!mountSignal || mountSignal.aborted) return [];
   const controllers = [];
   for (const block of blocks) {
-    const controller = initGraphBlock(previewUtils, block, options, page.signal);
+    const controller = initGraphBlock(previewUtils, block, options, mountSignal);
     if (!controller) continue;
     controller.canvas.querySelector(".bp_graph_load_error")?.remove();
     if (options.refresh) controller.render();
@@ -1173,17 +1071,17 @@ export async function renderGraphs(root, options) {
 export async function renderGraphData(host, graphData, options) {
   const opts = options && typeof options === "object" ? options : {};
   if (!(host instanceof Element)) return null;
-  const [page, block] = await Promise.all([
+  const [mountSignal, block] = await Promise.all([
     mountGraphPage(opts.previewUtils),
     createGraphBlock(graphData, { ...opts, document: host.ownerDocument || document })
   ]);
-  if (!page || page.signal.aborted || !block) return null;
+  if (!mountSignal || mountSignal.aborted || !block) return null;
   if (opts.replace === false) {
     host.appendChild(block);
   } else {
     host.replaceChildren(block);
   }
-  const [controller] = await renderBlocks(opts.previewUtils, [block], opts, page);
+  const [controller] = await renderBlocks(opts.previewUtils, [block], opts, mountSignal);
   return controller || null;
 }
 

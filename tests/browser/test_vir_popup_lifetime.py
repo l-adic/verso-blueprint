@@ -483,9 +483,8 @@ def external_surface(page, server):
     page.evaluate("""async () => {
         const {blueprintPageRuntime: api} = await import('/-verso-data/blueprint-page-runtime.mjs');
         await api.mountPageUi();
-        const panel = api.createPreviewPanel({id: 'surface-test', parent: document.body});
         window.surface = api.createPreviewSurface({
-            panel, onHide: () => panel.dataset.hiddenByUser = 'yes'
+            id: 'surface-test', onHide: () => surface.panel.dataset.hiddenByUser = 'yes'
         });
     }""")
     return page.locator("#surface-test")
@@ -503,7 +502,7 @@ def test_open_preview_follows_only_its_current_anchor(page, external_surface):
         window.firstAnchor = anchor(60);
         window.nextAnchor = anchor(150);
         surface.panel.style.cssText = 'position:fixed;width:210px;height:80px';
-        surface.show('Heading', 'Body', firstAnchor);
+        surface.show({heading: 'Heading', content: 'Body', anchor: firstAnchor});
         // Deliver the initial observer notification before changing only the anchor.
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const top = surface.panel.getBoundingClientRect().top;
@@ -528,6 +527,41 @@ def test_open_preview_follows_only_its_current_anchor(page, external_surface):
     expect(external_surface).to_be_visible()
 
 
+def test_retired_surface_commands_cannot_reenter_a_page(page, external_surface):
+    """Retained commands are inert after both page replacement and final shutdown."""
+    result = page.evaluate("""async () => {
+        const {disposePageUi} = await import('/-verso-data/Commands/page-ui-vir.mjs');
+        const {disposeBlueprintProgram} = await import('/-verso-data/Commands/blueprint-vir-client.mjs');
+        const {panel, hide, setBehavior, show, showPreview, position} = surface;
+        const exercise = () => {
+            hide();
+            show({heading: 'Old', content: 'Stale'});
+            setBehavior({mode: 'pinned'});
+            showPreview({previewKey: 'group_peer_one--statement'});
+            position(document.body);
+        };
+        disposePageUi();
+        exercise();
+        const retired = [panel.isConnected, panel.dataset.hiddenByUser, panel.dataset.bpPreviewMode, panel.hidden, panel.textContent];
+        disposeBlueprintProgram();
+        exercise();
+        return retired;
+    }""")
+    assert result == [False, None, "hover", True, ""]
+
+
+def test_surface_renderer_can_dispose_its_page(page, external_surface):
+    result = page.evaluate("""async () => {
+        const {blueprintPageRuntime: api} = await import('/-verso-data/blueprint-page-runtime.mjs');
+        const {disposePageUi} = await import('/-verso-data/Commands/page-ui-vir.mjs');
+        const view = api.createPreviewSurface({renderBody: disposePageUi});
+        view.show({heading: 'Retiring', content: 'Old'});
+        return [view.panel.hidden, view.panel.isConnected, view.panel.textContent];
+    }""")
+    assert result == [True, False, ""]
+    expect(external_surface).to_have_count(0)
+
+
 def test_old_position_handle_cannot_move_a_remounted_panel(page, external_surface):
     coords = page.evaluate("""async () => {
         const {blueprintPageRuntime: api} = await import('/-verso-data/blueprint-page-runtime.mjs');
@@ -535,16 +569,16 @@ def test_old_position_handle_cannot_move_a_remounted_panel(page, external_surfac
         const {panel} = surface;
         const anchor = document.body.appendChild(document.createElement('button'));
         anchor.style.cssText = 'position:fixed;top:80px;left:100px;height:20px';
-        surface.show('Old', 'First', anchor);
+        surface.show({heading: 'Old', content: 'First', anchor});
         disposePageUi();
         await api.mountPageUi();
-        const current = api.createPreviewSurface({panel});
-        current.show('Current', 'Second', anchor);
-        const before = panel.style.top;
+        const current = api.createPreviewSurface({id: panel.id});
+        current.show({heading: 'Current', content: 'Second', anchor});
+        const before = current.panel.style.top;
         surface.position(document.body);
-        const moved = panel.style.top;
+        const moved = current.panel.style.top;
         surface.position(null);
-        return [before, moved, panel.style.top];
+        return [before, moved, current.panel.style.top];
     }""")
     assert coords[0] and coords[0] == coords[1] == coords[2]
     expect(external_surface).to_have_attribute("data-bp-placed", "1")
@@ -559,15 +593,21 @@ def test_surface_ignores_only_bodyless_external_markup(page, external_surface):
             api.dataApi.loadManifestEntry(key), api.dataApi.loadHtmlCacheEntry(key)
         ]);
         if (entry?.targetKind !== 'externalMarkup') throw Error('Missing external entry');
-        surface.show('Existing', '<p>Keep this panel</p>');
+        surface.show({heading: 'Existing', content: '<p>Keep this panel</p>'});
         let shown = false;
         surface.showPreview({previewKey: key, onShown: () => shown = true});
+        // A second, empty surface must release its pending dismissal layer.
+        const empty = api.createPreviewSurface({});
+        empty.showPreview({previewKey: key, onShown: () => shown = true});
         await new Promise(requestAnimationFrame);
         return shown;
     """))
     assert not shown
     body = external_surface.locator(".bp_preview_panel_body")
     expect(body).to_have_text("Keep this panel")
+    assert dispatch_escape(page)
+    expect(external_surface).to_be_hidden()
+    assert not dispatch_escape(page)
     page.evaluate("surface.showPreview({previewKey: 'typed_native_only--statement'})")
     expect(body).to_contain_text("Preview entry missing from HTML cache")
 
@@ -596,10 +636,10 @@ def test_surface_supersedes_pending_preview(page, external_surface, key, pending
         if operation == "dispose":
             page.evaluate("async () => (await import('/-verso-data/Commands/page-ui-vir.mjs')).disposePageUi()")
         else:
-            page.evaluate("op => op === 'show' ? surface.show('New', 'Replacement') : surface.hide()", operation)
+            page.evaluate("op => op === 'show' ? surface.show({heading: 'New', content: 'Replacement'}) : surface.hide()", operation)
     assert not errors, errors
-    assert external_surface.get_attribute("data-stale") is None
-    assert external_surface.get_attribute("data-hidden-by-user") == ("yes" if operation == "hide" else None)
+    assert page.evaluate("surface.panel.hasAttribute('data-stale')") is False
+    assert page.evaluate("surface.panel.dataset.hiddenByUser") == ("yes" if operation == "hide" else None)
     if operation in ("hide", "dispose"):
         expect(external_surface).to_be_hidden()
     else:
@@ -610,8 +650,8 @@ def test_dispose_unmounts_open_surface(page, external_surface):
     page.evaluate("() => surface.showPreview({previewKey: 'group_peer_one--statement'})")
     expect(external_surface).to_contain_text("First peer in the same group.")
     page.evaluate("async () => (await import('/-verso-data/Commands/page-ui-vir.mjs')).disposePageUi()")
-    expect(external_surface).to_be_hidden()
-    expect(external_surface.locator(".bp_preview_panel_body")).to_be_empty()
+    expect(external_surface).to_have_count(0)
+    assert page.evaluate("surface.panel.querySelector('.bp_preview_panel_body').childNodes.length") == 0
 
 
 def test_remounted_panel_closes_only_its_current_surface(page, external_surface):
@@ -622,8 +662,10 @@ def test_remounted_panel_closes_only_its_current_surface(page, external_surface)
         surface.setBehavior({mode: 'pinned'});
         disposePageUi();
         await api.mountPageUi();
-        const next = api.createPreviewSurface({panel, onHide: () => panel.dataset.closed = 'yes'});
-        next.show('Current', 'Second owner');
+        const next = api.createPreviewSurface({
+            id: panel.id, mode: 'pinned', onHide: () => next.panel.dataset.closed = 'yes'
+        });
+        next.show({heading: 'Current', content: 'Second owner'});
     }""")
     external_surface.locator(".bp_preview_panel_close").click()
     expect(external_surface).to_be_hidden()
@@ -633,12 +675,11 @@ def test_remounted_panel_closes_only_its_current_surface(page, external_surface)
 
 def test_only_the_top_open_surface_claims_escape(page, external_surface):
     page.evaluate(blueprint_render_api_script("""
-        surface.show('First', 'original');
-        const panel = api.createPreviewPanel({id: 'second', parent: document.body});
-        const second = api.createPreviewSurface({panel});
-        second.show('Second', 'above');
+        surface.show({heading: 'First', content: 'original'});
+        const second = api.createPreviewSurface({id: 'second'});
+        second.show({heading: 'Second', content: 'above'});
         // Updating the underlying surface must not cover the new layer.
-        surface.show('First', 'updated');
+        surface.show({heading: 'First', content: 'updated'});
     """))
     second = page.locator("#second")
     expect(second).to_be_visible()
@@ -705,7 +746,7 @@ def test_escape_in_an_unrelated_editor_remains_available_to_the_host(page, exter
         if (editable !== null) editor.setAttribute('contenteditable', editable);
         editor.id = 'external-editor';
         document.body.appendChild(editor).focus();
-        surface.show('Hovered', 'Preview');
+        surface.show({heading: 'Hovered', content: 'Preview'});
     }""", editable)
     expect(external_surface).to_be_visible()
     expect(page.locator("#external-editor")).to_be_focused()
@@ -719,13 +760,12 @@ def test_surface_reopened_during_close_keeps_its_new_layer(page, server):
     page.evaluate("""async () => {
         const {blueprintPageRuntime: api} = await import('/-verso-data/blueprint-page-runtime.mjs');
         await api.mountPageUi();
-        const panel = api.createPreviewPanel({id: 'reopen', parent: document.body});
         let closes = 0;
-        const surface = api.createPreviewSurface({panel, onHide() {
-            panel.dataset.closes = String(++closes);
-            if (closes === 1) surface.show('Second', 'Reopened');
+        const surface = api.createPreviewSurface({id: 'reopen', onHide() {
+            surface.panel.dataset.closes = String(++closes);
+            if (closes === 1) surface.show({heading: 'Second', content: 'Reopened'});
         }});
-        surface.show('First', 'Initial');
+        surface.show({heading: 'First', content: 'Initial'});
     }""")
     assert dispatch_escape(page)
     panel = page.locator("#reopen")
@@ -740,7 +780,7 @@ def test_pinned_close_runs_only_the_surface_owner(page, external_surface):
     """Clicking the close button retires the surface and its dismissal layer once."""
     page.evaluate("""() => {
         surface.setBehavior({mode: 'pinned'});
-        surface.show('Pinned', 'Body');
+        surface.show({heading: 'Pinned', content: 'Body'});
     }""")
     external_surface.locator(".bp_preview_panel_close").click()
     expect(external_surface).to_be_hidden()

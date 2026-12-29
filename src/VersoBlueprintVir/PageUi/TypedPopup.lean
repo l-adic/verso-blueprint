@@ -216,8 +216,8 @@ private def missingEntryHtml (store key : String) : String :=
 entry's title (empty when unknown). Every preview surface uses this one choice:
 - an entry with declaration rows shows only those rows in `VersoCast`, or a diagnostic if they cannot load;
 - an entry with a typed body shows only that body, or a diagnostic if it cannot load;
-- other entries use the fragment cache. With `showBodyless := false`, an external
-  markup entry absent from a ready cache shows nothing. Store failures still surface.
+- other entries use the fragment cache. An external markup entry without a body
+  calls `onBodyless?` when provided, or shows a notice. Store failures still surface.
 
 Content is shown only while `isCurrent` holds, and `onCommitted` runs once it is in the
 page, for layout that measures it. -/
@@ -227,7 +227,7 @@ def TypedPreviews.resolve
     (isCurrent : DomM Bool)
     (display : PreviewContent → String → DomM Unit)
     (panelKey : String := "main")
-    (showBodyless : Bool := true)
+    (onBodyless? : Option (DomM Unit) := none)
     (onCommitted : DomM Unit := pure ()) : DomM Unit := do
   let page := previews.toPreviewData
   let bridge := page.bridge
@@ -273,7 +273,7 @@ def TypedPreviews.resolve
           let html ← jsStringFieldD result "html" ""
           if !html.isEmpty then return ← showHtml html title
           if (← Manifest.readEntryKind? entry) == some .externalMarkup then
-            if !showBodyless then return ()
+            if let some skip := onBodyless? then return ← skip
             return ← showHtml (previewMessageHtml "info" "Preview body unavailable."
               s!"No preview body was generated for {lookupKey}.") title
           showHtml (missingEntryHtml "HTML cache" lookupKey) title)
