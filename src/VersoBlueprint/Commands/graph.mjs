@@ -565,11 +565,6 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
         if (previewModeSelector) previewModeSelector.value = bpPreviewMode;
         if (previewPlacementSelector) previewPlacementSelector.value = bpPreviewPlacement;
       };
-      const setPreviewBehavior = (mode, placement) => {
-        previewController.setBehavior({mode, placement});
-        syncPreviewControls();
-        previewController.hide();
-      };
       syncPreviewControls();
 
       const getActiveOptions = function () {
@@ -582,7 +577,7 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
         roleClass: "bp_group_hover_preview",
         closeLabel: "Close group preview",
         mode: "pinned",
-        placement: "docked",
+        placement: previewController.panel.dataset.bpPreviewPlacement,
         renderBody: function (body, variant) {
           const width = Math.max(320, body.clientWidth || 0);
           const height = Math.max(220, body.clientHeight || 0);
@@ -604,7 +599,16 @@ function initGraphBlock(previewUtils, graphBlock, options, signal) {
           graphState.groupHoverShownNodeId = "";
         }
       });
-      graphState.groupHoverController = groupHoverController;
+
+      const setPreviewBehavior = (mode, placement) => {
+        previewController.setBehavior({mode, placement});
+        syncPreviewControls();
+        previewController.hide();
+        if (placement !== undefined) {
+          groupHoverController.setBehavior({placement});
+          groupHoverController.hide();
+        }
+      };
 
       const showGroupHoverPreview = function (nodeId, nextKey, anchorNode) {
         if (activeKey !== "group") {

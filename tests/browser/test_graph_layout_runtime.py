@@ -1372,10 +1372,17 @@ class TestGraphLayoutRuntime:
         page.locator(".bp_graph_view_select").first.select_option("group")
         wait_for_rendered_variant(page, "group")
 
+        group_panel = page.locator(".bp_group_hover_preview").first
+        options = page.locator(".bp_graph_options_button").first
+        placement = page.locator(".bp_graph_preview_placement_select").first
+        options.click()
+        expect(group_panel).to_have_attribute("data-bp-preview-placement", "docked")
+        placement.select_option("anchored")
+        expect(group_panel).to_have_attribute("data-bp-preview-placement", "anchored")
+        page.locator(".bp_graph_options_popover_close").first.click()
+
         index = page.evaluate(
             """() => {
-                const block = document.querySelector(".bp_graph_fullwidth");
-                block.__bpGraphState.groupHoverController.setBehavior({ placement: "anchored" });
                 const canvas = document.querySelector(".bp_graph_canvas").getBoundingClientRect();
                 const svg = document.querySelector(".bp_graph_canvas svg");
                 const hoverTargets = svg.__bpVariantState.hoverVariantByNodeId;
@@ -1422,6 +1429,11 @@ class TestGraphLayoutRuntime:
         # ... and keeps it `margin` 10px inside the graph block.
         assert panel["left"] >= block["left"] + 9 and panel["right"] <= block["right"] - 9, geometry
         assert panel["top"] >= block["top"] + 9 and panel["bottom"] <= block["bottom"] - 9, geometry
+
+        options.click()
+        placement.select_option("docked")
+        expect(group_panel).to_be_hidden()
+        expect(group_panel).to_have_attribute("data-bp-preview-placement", "docked")
 
     def test_graph_page_does_not_force_extra_vertical_scroll(self, server: str, page: Page):
         page.set_viewport_size({"width": 1400, "height": 900})

@@ -203,7 +203,6 @@
     const existing = graphBlock.__bpGraphState;
     if (existing && typeof existing === "object") return existing;
     const state = {
-      groupHoverController: null,
       groupHoverShownKey: "",
       groupHoverShownNodeId: "",
       graphData: null,
