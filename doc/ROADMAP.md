@@ -61,10 +61,10 @@ widgets (see [Shared rendering plan](./DESIGN_RATIONALE.md#shared-rendering-plan
 
 Open work:
 
-- [ ] **Navigation and Markdown in typed popups:** resolve docstring references
+- [ ] **Navigation in typed popups:** resolve docstring references
   through the manifest in the current document (valid destination link,
   keyboard-accessible preview-only control, or text), test Tab/Escape/focus
-  restoration, and align Markdown token hovers and links.
+  restoration. Token tooltips use Cast’s Markdown renderer and inert link labels.
 - [ ] **Move beyond the [multi-block SSR fixture](./DESIGN_RATIONALE.md#shared-rendering-plan):**
   choose a build-time insertion point and handle folded blocks, custom
   headers and selective hydration. Compare build

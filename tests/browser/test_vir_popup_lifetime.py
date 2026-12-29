@@ -7,7 +7,12 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import serve_site
-from support import blueprint_render_api_script, hold_preview_response, route_rich_code_group
+from support import (
+    blueprint_render_api_script,
+    hold_preview_response,
+    reveal_summary_trigger,
+    route_rich_code_group,
+)
 from test_vir_client import external_markup_manifest, summary_declaration_link
 
 
@@ -137,6 +142,43 @@ def test_pagehide_during_declaration_load(page, declaration_trigger, resource, p
         wait_for_first_token(tokens)
     else:
         expect(tokens).to_have_count(0)
+
+
+def test_cast_portal_renders_token_markdown(declaration_page):
+    page = declaration_page
+    trigger = reveal_summary_trigger(
+        page.locator('.bp_inline_preview_ref:has(a[href$="#PanelInlineDocstringedStructure"])').first
+    )
+    trigger.hover()
+    panel = page.locator("#bp-inline-preview-panel")
+    tokens = panel.locator("code.hl.lean[data-verso-hovers] [data-verso-token-index]")
+    name = tokens.filter(has_text=re.compile("^PanelInlineDocstringedStructure$")).first
+    name.wait_for(state="visible", timeout=15000)
+    name.focus()
+    page.keyboard.press("Enter")
+    tooltip = panel.locator(".bp_preview_panel_portal [data-verso-hover-popover]")
+    docs = tooltip.locator(".docstring")
+    expect(docs.locator("li")).to_have_count(3)
+    expect(docs.locator("li code")).to_have_text("left")
+    expect(docs.locator("strong")).to_have_text("Bold text")
+    expect(docs).to_contain_text("Lean reference")
+    # Keep a tooltip noninteractive. Cast shows the label and the host supplies math.
+    expect(docs.locator("a")).to_have_count(0)
+    expect(docs.locator(".katex")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(tooltip).to_have_count(0)
+    expect(name).to_be_focused()
+
+    # A thematic break is outside Cast's supported subset. Preserve the source.
+    right = tokens.filter(has_text=re.compile("^right$")).first
+    right.focus()
+    page.keyboard.press("Enter")
+    expect(docs).to_contain_text("The right inline field.")
+    expect(docs).to_contain_text("---")
+    expect(docs).to_contain_text("A horizontal rule ends the example.")
+    page.keyboard.press("Escape")
+    expect(tooltip).to_have_count(0)
+    expect(panel).to_be_visible()
 
 
 @pytest.mark.parametrize("interaction", ["pointer", "keyboard", "child"])

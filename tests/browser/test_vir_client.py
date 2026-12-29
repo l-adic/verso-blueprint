@@ -590,13 +590,13 @@ def test_production_vir_program_excludes_lean_json_and_stays_compact(page, vir_c
         if m == "Lean.Data.Json.Parser" or m.startswith("Std.Internal.Parsec")
     ]
     assert not forbidden, f"Production VIR program pulled forbidden JSON parser/Parsec modules: {forbidden}"
-    # VIR 26 adds checked DOM casts and updates React interactions. The program
-    # drops Vir.Browser.Types without adding a module. Keep the gzip limits.
-    assert info["memberCount"] <= 89, info
-    assert info["totalIrBytes"] <= 1_535_000, info
-    assert info["totalGzipBytes"] <= 570_000, info
-    assert info["packBytes"] <= 1_565_000, info
-    assert info["packGzipBytes"] <= 540_000, info
+    # Cast's portal documentation uses Lean's Markdown parser. The 23 new
+    # modules include its Unicode tables and HTML character references.
+    assert info["memberCount"] <= 112, info
+    assert info["totalIrBytes"] <= 1_800_000, info
+    assert info["totalGzipBytes"] <= 690_000, info
+    assert info["packBytes"] <= 1_840_000, info
+    assert info["packGzipBytes"] <= 650_000, info
 
 
 def summary_declaration_link(page, full_name):

@@ -48,6 +48,19 @@ Use the package's pinned Lean toolchain; VIR source and runtime compatibility
 must match. Lake acquires the exact precompiled runtime over HTTPS, requiring
 `curl`. There is no local Wasm build or fallback runtime.
 
+## Token documentation
+
+In a declaration or inline code preview, focus a highlighted token and press
+Enter to read its documentation. The first Escape closes the tooltip and
+keeps focus on the token. Another Escape dismisses the active preview.
+
+The highlighter for each popup portal uses `VersoCast.Highlighting.createMarkdownHover`
+with the page's math component. Cast parses the active token's Markdown, keeps
+a bounded cache of parsed blocks, and shows unsupported or oversized input
+verbatim. Links in a tooltip display their label and stay out of the tab order.
+Declaration bodies keep their own navigable links. Hosts with inline tooltips
+use plain text because block elements require a separate container.
+
 ## Math rendering
 
 The static page and detached previews share the DOM renderer in
