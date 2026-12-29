@@ -45,12 +45,14 @@ bibliography-backed inline preview. Compare
 {Informal.citet Preview.showcase.cite (kind := lemma) (index := 1)}[].
 :::
 
-:::definition "typed_native_only"
-An {index}[indexed term] keeps its rendered body.
+::::definition "typed_native_only"
+:::paragraph
+An indexed term{index}[native excerpt] keeps its rendered body.
 :::
+::::
 
 :::theorem "typed_section_link"
-Read the {ref "issue-130-external-decl-heading-repro"}[nested heading example].
+Read the {ref "issue-130-external-decl-heading-repro"}[nested heading example].{index}[typed excerpt]
 :::
 
 :::lemma_ "typed_body_user"
