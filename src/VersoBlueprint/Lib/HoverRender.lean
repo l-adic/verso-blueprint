@@ -124,8 +124,7 @@ def inlinePreviewTrigger (trigger : Array (String × String)) (node : Verso.Outp
     Verso.Output.Html :=
   if trigger.isEmpty then node else .element "span" trigger node
 
-/-- Render one inline preview trigger. Blueprint emits no page-local preview
-templates: the runtime loads the body by `lookupKey?`. -/
+/-- Render an inline trigger whose manifest entry supplies the preview body. -/
 def inlinePreviewTargetNode
     (node : Verso.Output.Html) (target : InlinePreviewTarget) : Verso.Output.Html :=
   inlinePreviewTrigger target.attrs node

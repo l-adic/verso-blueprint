@@ -58,7 +58,9 @@ def docstringTargets (bridge : HostBridge) :
     let title ← jsStringField entry "title"
     let display ← jsStringField entry "authoredLabel"
     let key ← jsStringField entry "key"
-    return some { InlinePreviewTarget.manifestBacked key (if title.isEmpty then display else title) with
+    return some {
+      lookupKey := key
+      title := if title.isEmpty then display else title
       headerLabel? := some display
       headerHref? := ← jsStringField? entry "href" }
 

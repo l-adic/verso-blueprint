@@ -245,6 +245,10 @@ rows of the already loaded manifest. The docstring and the manifest both
 carry the canonical Lean name, including any quotes. The authored spelling
 is used only for display.
 
+Every inline preview trigger carries one `data-bp-preview-key`. Two links to
+the same body share that key. Placement, dismissal and focus follow the
+active element, so leaving an earlier link cannot close the later one.
+
 Cast renders a matching reference with the same `InlinePreviewTarget`
 attributes as typed prose. A destination becomes a keyboard-accessible link.
 A missing target leaves readable text with no trigger. Neither case starts

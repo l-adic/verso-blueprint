@@ -468,10 +468,11 @@ inline_extension Inline.bpCite (citations : List CiteItem) (style : CitationStyl
         if inPreviewRender then
           pure linkNode
         else
-          let previewKey := citationPreviewKey item cfg.style cfg.kind cfg.index
-          let previewTarget := { Informal.HoverRender.InlinePreviewTarget.manifestBacked
-            previewKey (citationPreviewTitle item) with eyebrow? := some "Citation" }
-          pure <| Informal.HoverRender.inlinePreviewTargetNode linkNode previewTarget
+          pure <| Informal.HoverRender.inlinePreviewTargetNode linkNode {
+            lookupKey := citationPreviewKey item cfg.style cfg.kind cfg.index
+            title := citationPreviewTitle item
+            eyebrow? := some "Citation"
+          }
       let links ← cfg.citations.mapM mkLink
       let note? ← if content.isEmpty then pure none else some <$> content.mapM goI
       let span (h : Output.Html) : Output.Html := html%{<span>{h}</span>}
