@@ -7,9 +7,9 @@ Author: Emilio J. Gallego Arias
 module
 
 public import Lean
-public import VersoBlueprint.Lib.HtmlId
-public import VersoBlueprintVir.ExternalMarkup
-public import VersoBlueprintVir.Resources
+import VersoBlueprint.Lib.HtmlId
+import VersoBlueprintVir.ExternalMarkup
+import VersoBlueprintVir.Resources
 
 public section
 

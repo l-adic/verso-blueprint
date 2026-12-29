@@ -54,6 +54,7 @@ end LibB
 MANUAL = """import SplitLibA
 import SplitLibB
 import VersoBlueprint
+import VersoBlueprint.Informal.RealizationDocuments.Store
 open Lean Elab Command Term Informal Realizations Validation
 open Verso Verso.Genre.Manual
 
@@ -245,7 +246,7 @@ def run(args: list[str], *, capture: bool = False) -> subprocess.CompletedProces
 
 def main() -> int:
     result = run(
-        ["-q", "query", "-J", "+VersoBlueprintTests.BlueprintRealizationDependencies:setup"],
+        ["-q", "query", "-J", "+VersoBlueprintTests.BlueprintFrontierExcerpt:setup"],
         capture=True,
     )
     setup = json.loads(result.stdout)
