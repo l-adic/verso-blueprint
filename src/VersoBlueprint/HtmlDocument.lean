@@ -7,6 +7,7 @@ Author: Emilio J. Gallego Arias
 module
 
 public import VersoManual
+public import VersoBlueprint.Commands.Summary.Sections
 public import VersoBlueprint.PreviewRender
 public import VersoBlueprint.RenderModel
 
@@ -43,8 +44,7 @@ private def withoutErrors (action : EmitM (Option α)) : EmitM (Option α) := do
 private def check (mode : Mode) (config : RenderConfig)
     (text : Part Manual) (state : TraverseState) : EmitM (Option HtmlDocument) := do
   let captured : Except String Unit := do
-    let _ ← TraversalIndex.RenderOverviews.required (α := Graph.GraphModel) state `graph
-    let _ ← TraversalIndex.RenderOverviews.required (α := Commands.Summary) state `summary
+    let _ ← TraversalIndex.RenderOverviews.required (α := Array (Name × String)) state `groups
     let frontier ← TraversalIndex.RenderOverviews.required (α := Frontier.Snapshot) state `frontier
     frontier.validateNativeActions
   if let .error error := captured then

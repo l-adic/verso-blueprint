@@ -434,64 +434,20 @@ private def expectManifestError (message : String) (action : IO Unit) : IO Unit 
   unless error?.any (·.contains message) do
     throw <| IO.userError s!"Expected manifest error '{message}', got {error?}"
 
-/-- Supply `model` as the captured project graph that every graph occurrence selects from. -/
-private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Informal.Graph.GraphModel) :
+/-- Attach an external anchor tag to a captured node without giving it a rendered
+occurrence, so graph finalization retains its link without adding a catalog row. -/
+private def withExternalTag (state : Verso.Genre.Manual.TraverseState) (label : Name) :
     Verso.Genre.Manual.TraverseState :=
-  Informal.TraversalIndex.RenderOverviews.saveData state `graph (toJson model)
+  let (id, state) := (Verso.Genre.Manual.freshId :
+    StateM Verso.Genre.Manual.TraverseState Verso.Multi.InternalId).run state
+  let (_, state) := (Verso.Genre.Manual.externalTag id #[] label.toString :
+    StateM Verso.Genre.Manual.TraverseState Verso.Genre.Manual.Tag).run state
+  Informal.TraversalIndex.Nodes.saveId state label id
 
 -- Only site occurrences contribute catalog rows. Graphs are finalized for HTML.
 #eval show IO Unit from do
   let customAssessment : Informal.Validation.NodeAssessment := {
     statement := some .complete, proof := some .unfinished }
-  let (statementStatus, proofStatus) := Informal.Graph.statusesForAssessment customAssessment (some "proof")
-  let customModel : Informal.Graph.GraphModel := {
-    nodes := #[
-      {
-        label := `custom_assessed
-        title := "Custom Assessed Node"
-        displayLabel := "Custom 1"
-        parent := some `custom_demo_group
-        href := some "https://example.invalid/custom"
-        visual := { fillcolor := "#fff", color := "#000" }
-        statementStatus
-        proofStatus
-        actionableStage := some "proof"
-      },
-      {
-        label := `custom_unresolved
-        title := "Custom Unresolved Endpoint"
-        displayLabel := "Missing 1"
-        visual := { fillcolor := "#fff", color := "#000" }
-        warnings := { unknownRef := true }
-      },
-      {
-        label := `custom_prose
-        title := "Custom Prose Node"
-        displayLabel := "Prose 1"
-        href := some "https://example.invalid/prose"
-        visual := { fillcolor := "#fff" }
-      }
-    ]
-    groupMetadata := #[{
-      label := `custom_demo_group
-      title := "Custom Demo Group"
-      declared := true
-    }]
-  }
-  let initial : Verso.Genre.Manual.TraverseState := Verso.Genre.Manual.TraverseState.initialize {}
-  let (graphId, state) := (Verso.Genre.Manual.freshId (m := StateM Verso.Genre.Manual.TraverseState)).run initial
-  let state := Informal.GraphApi.saveData (withProject state customModel) graphId none {}
-  let files ← buildPreviewDataFiles {} (fun msg => throw <| IO.userError msg)
-    (PreparedPreviewState.prepare state)
-  let some graph := files.graphs[0]?
-    | throw <| IO.userError "Expected the finalized project graph for HTML"
-  let some graphAssessed := graph.nodes.find? (·.label == `custom_assessed)
-    | throw <| IO.userError "Expected assessed node in the finalized project graph"
-  unless graphAssessed.statementStatus == .formalized && graphAssessed.proofStatus == .incomplete &&
-      graphAssessed.actionableStage == some "proof" && !((toJson graphAssessed).getObjVal? "assessment").isOk do
-    throw <| IO.userError "Expected finalized statuses and actionable stage on the project graph node"
-  unless files.manifest.nodes.isEmpty && files.manifest.groups.isEmpty do
-    throw <| IO.userError "A graph block added rows to the node or group catalog"
   let realization : Informal.Realizations.RealizationKey := ⟨`custom_assessed, `example, `lean, `proof⟩
   let declaration : Informal.Realizations.ObjectKey := ⟨⟨some `lean, `example⟩, "r3Good"⟩
   let statement := { realization with role := `statement }
@@ -506,10 +462,42 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
     requirements := #[completed, requirement], actions := #[action]
     realizations := #[{ key := realization, system := some `lean, project := "example"
                         declarations := #[declaration.native], standing := .unfinished }] }
-  let capturedState := state
-    |> (Informal.TraversalIndex.RenderOverviews.saveData · `frontier (fixtureSnapshot frontier))
-  let captured ← buildPreviewDataFiles {} (fun msg => throw <| IO.userError msg)
-    (PreparedPreviewState.prepare capturedState)
+  let customNodes : Array Informal.RenderNode := #[
+    {
+      label := `custom_assessed
+      parent := some `custom_demo_group
+      statementUses := #[{ label := `custom_unresolved }]
+      assessment := some customAssessment
+    },
+    {
+      label := `custom_prose
+      assessment := some {}
+    }
+  ]
+  let customRenderModel : Informal.RenderModel := {
+    nodes := customNodes
+    groups := #[(`custom_demo_group, "Custom Demo Group")]
+    frontier := fixtureSnapshot frontier
+  }
+  let initial : Verso.Genre.Manual.TraverseState := Verso.Genre.Manual.TraverseState.initialize {}
+  let installTagged (model : Informal.RenderModel) : Verso.Genre.Manual.TraverseState :=
+    let state := model.install initial
+    withExternalTag (withExternalTag state `custom_assessed) `custom_prose
+  let (graphId, state) := (Verso.Genre.Manual.freshId (m := StateM Verso.Genre.Manual.TraverseState)).run
+    (installTagged customRenderModel)
+  let state := Informal.GraphApi.saveData state graphId none {}
+  let files ← buildPreviewDataFiles {} (fun msg => throw <| IO.userError msg)
+    (PreparedPreviewState.prepare state)
+  let some graph := files.graphs[0]?
+    | throw <| IO.userError "Expected the finalized project graph for HTML"
+  let some graphAssessed := graph.nodes.find? (·.label == `custom_assessed)
+    | throw <| IO.userError "Expected assessed node in the finalized project graph"
+  unless graphAssessed.statementStatus == .formalized && graphAssessed.proofStatus == .incomplete &&
+      graphAssessed.actionableStage == some "proof" && !((toJson graphAssessed).getObjVal? "assessment").isOk do
+    throw <| IO.userError "Expected finalized statuses and actionable stage on the project graph node"
+  unless files.manifest.nodes.isEmpty && files.manifest.groups.isEmpty do
+    throw <| IO.userError "A graph block added rows to the node or group catalog"
+  let captured := files
   -- Catalog rows for the two captured nodes, as a site with their occurrences records them.
   let bodylessRow (label : Name) (title : String) (href : String) (parent? : Option Name)
       (assessment : Informal.Validation.NodeAssessment) : NodeRow := {
@@ -523,15 +511,15 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
       (some `custom_demo_group) customAssessment,
     bodylessRow `custom_prose "Custom Prose Node" "https://example.invalid/prose" none {}]
   let capturedManifest := { captured.manifest with nodes := capturedRows, groups := #[group] }
-  let readyModel : Informal.Graph.GraphModel := { customModel with nodes := customModel.nodes.map fun node =>
-    if node.label == `custom_assessed then
-      { node with statementStatus := .ready, proofStatus := .none, actionableStage := some "statement" }
-    else node }
   let graphKey := Informal.GraphApi.cacheKey graphId
-  let incoherentModel : Informal.Graph.GraphModel := { readyModel with nodes := readyModel.nodes.map fun node =>
-    if node.label == `custom_assessed then
-      { node with actionableStage := some "proof", statementStatus := .formalized } else node }
-  let incoherentState := Informal.GraphApi.saveData (withProject state incoherentModel) graphId none {}
+  let incoherentRenderModel : Informal.RenderModel := {
+    customRenderModel with
+    nodes := customNodes.map fun node =>
+      if node.label == `custom_assessed then
+        { node with assessment := some { statement := some .complete } }
+      else node
+  }
+  let incoherentState := Informal.GraphApi.saveData (installTagged incoherentRenderModel) graphId none {}
   expectManifestError s!"graph '{graphKey}', node custom_assessed: actionable proof requires an incomplete proof" do
     discard <| buildPreviewDataFiles {} (fun msg => throw <| IO.userError msg)
       (PreparedPreviewState.prepare incoherentState)
@@ -651,13 +639,17 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
   }
   let impls : Verso.Genre.Manual.ExtensionImpls := extension_impls%
   let pendingStatement := { completed with status := .pending }
-  let capturedNode := Informal.RenderNode.ofBlockData {
+  let readyNode := Informal.RenderNode.ofBlockData {
     label := `custom_assessed, count := 0, assessment := some { statement := some .unfinished } }
-  let capturedFrontier := fixtureSnapshot {
+  let incoherentNode := Informal.RenderNode.ofBlockData {
+    label := `custom_assessed, count := 0, assessment := some { statement := some .complete } }
+  let readyFrontier := fixtureSnapshot {
     requirements := #[pendingStatement]
     actions := #[{ action := .finishNative pendingStatement.key, anchors := #[statement] }] }
-  let projectModel (graph : Informal.Graph.GraphModel) : Informal.RenderModel :=
-    { graph, nodes := #[capturedNode], frontier := capturedFrontier }
+  let readyProjectModel : Informal.RenderModel := {
+    nodes := #[readyNode], groups := #[(`custom_demo_group, "Custom Demo Group")], frontier := readyFrontier }
+  let incoherentProjectModel : Informal.RenderModel := {
+    nodes := #[incoherentNode], groups := #[(`custom_demo_group, "Custom Demo Group")], frontier := fixtureSnapshot frontier }
   IO.FS.withTempDir fun root => do
     let mkCfg (subdir : String) : Verso.Genre.Manual.RenderConfig := {
       destination := root / subdir
@@ -668,10 +660,10 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
     let expectUnpublished (cfg : Verso.Genre.Manual.RenderConfig) : IO Unit := do
       if ← cfg.destination.pathExists then
         throw <| IO.userError s!"Rejected graph published a partial site at {cfg.destination}"
-    -- 1. Incoherent tuple `(ready, none, "proof")`: both generators fail without publishing partial HTML.
+    -- 1. Incoherent tuple `(formalized, none, "proof")`: both generators fail without publishing partial HTML.
     let plainBadCfg := mkCfg "plain-bad"
     let (plainBadOut, plainBadCode) ← IO.FS.withIsolatedStreams <|
-      blueprintMain { model := projectModel incoherentModel } graphDoc [] (extensionImpls := impls) (config := plainBadCfg)
+      blueprintMain { model := incoherentProjectModel } graphDoc [] (extensionImpls := impls) (config := plainBadCfg)
     unless plainBadCode != 0 &&
         plainBadOut.contains "graph '" &&
         plainBadOut.contains "custom_assessed" &&
@@ -681,7 +673,7 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
     expectUnpublished plainBadCfg
     let previewBadCfg := mkCfg "preview-bad"
     let (previewBadOut, previewBadCode) ← IO.FS.withIsolatedStreams <|
-      Informal.buildSite { model := projectModel incoherentModel } graphDoc ["--external-markup-render", "none"] impls
+      Informal.buildSite { model := incoherentProjectModel } graphDoc ["--external-markup-render", "none"] impls
         (config := previewBadCfg)
     unless previewBadCode != 0 &&
         previewBadOut.contains "graph '" &&
@@ -693,7 +685,7 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
     -- 2. Valid control `(ready, none, "statement")`: both generators succeed and emit valid GraphData.
     let plainGoodCfg := mkCfg "plain-good"
     let (plainGoodOut, plainGoodCode) ← IO.FS.withIsolatedStreams <|
-      blueprintMain { model := projectModel readyModel } graphDoc [] (extensionImpls := impls) (config := plainGoodCfg)
+      blueprintMain { model := readyProjectModel } graphDoc [] (extensionImpls := impls) (config := plainGoodCfg)
     unless plainGoodCode == 0 do
       throw <| IO.userError
         s!"Plain blueprintMain rejected valid control graph: code={plainGoodCode}, out={plainGoodOut}"
@@ -707,7 +699,7 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
       throw <| IO.userError "Plain blueprintMain control lost expected node status tuple"
     let previewGoodCfg := mkCfg "preview-good"
     let (previewGoodOut, previewGoodCode) ← IO.FS.withIsolatedStreams <|
-      Informal.buildSite { model := projectModel readyModel } graphDoc ["--external-markup-render", "none"] impls
+      Informal.buildSite { model := readyProjectModel } graphDoc ["--external-markup-render", "none"] impls
         (config := previewGoodCfg)
     unless previewGoodCode == 0 do
       throw <| IO.userError
@@ -715,65 +707,42 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
     let previewGoodHtml ← IO.FS.readFile (previewGoodCfg.destination / "html-single" / "index.html")
     unless previewGoodHtml.contains (toJson plainDecoded).compress do
       throw <| IO.userError "Preview generator changed the embedded graph"
-    -- 3. Duplicate label: both generators apply canonicalize (first-record wins) before validation.
-    let some validNode := readyModel.nodes.find? (·.label == `custom_assessed)
-      | throw <| IO.userError "Missing valid ready node"
-    let some invalidNode := incoherentModel.nodes.find? (·.label == `custom_assessed)
-      | throw <| IO.userError "Missing invalid incoherent node"
+    -- 3. Duplicate label: `GraphApi.finishData` applies canonicalize (first-record wins) before validation.
+    let validNode : Informal.Graph.NodeData := {
+      label := `custom_assessed
+      title := "Custom Assessed Node"
+      displayLabel := "Custom 1"
+      href := some "https://example.invalid/custom"
+      visual := { fillcolor := "#fff", color := "#000" }
+      statementStatus := .ready
+      proofStatus := .none
+      actionableStage := some "statement"
+    }
+    let invalidNode : Informal.Graph.NodeData := {
+      validNode with
+      statementStatus := .formalized
+      actionableStage := some "proof"
+    }
     let dupValidFirst : Informal.Graph.GraphModel := {
       nodes := #[validNode, invalidNode]
-      groupMetadata := readyModel.groupMetadata
+      groupMetadata := #[group]
     }
     let dupInvalidFirst : Informal.Graph.GraphModel := {
       nodes := #[invalidNode, validNode]
-      groupMetadata := readyModel.groupMetadata
+      groupMetadata := #[group]
     }
-    let plainDupValidCfg := mkCfg "plain-dup-valid"
-    let (plainDupValidOut, plainDupValidCode) ← IO.FS.withIsolatedStreams <|
-      blueprintMain { model := projectModel dupValidFirst } graphDoc [] (extensionImpls := impls)
-        (config := plainDupValidCfg)
-    unless plainDupValidCode == 0 do
-      throw <| IO.userError
-        s!"Plain blueprintMain rejected valid-first duplicate label: code={plainDupValidCode}, out={plainDupValidOut}"
-    let plainDupValidHtml ← IO.FS.readFile (plainDupValidCfg.destination / "html-single" / "index.html")
-    let some afterDupTag := (plainDupValidHtml.splitOn "class=\"bp-graph-data\">")[1]?
-      | throw <| IO.userError "Plain blueprintMain valid-first duplicate emitted no bp-graph-data"
-    let rawPlainDupGraph := (afterDupTag.splitOn "</script>").head!
-    let .ok plainDupDecoded := Json.parse rawPlainDupGraph >>= fromJson? (α := Informal.Graph.GraphData)
-      | throw <| IO.userError "Plain blueprintMain valid-first duplicate emitted undecodable GraphData"
-    let some plainDupNode := plainDupDecoded.nodes[0]?
-      | throw <| IO.userError "Plain blueprintMain valid-first duplicate emitted empty nodes"
-    unless plainDupDecoded.nodes.size == 1 &&
-        plainDupNode.actionableStage == some "statement" do
-      throw <| IO.userError "Plain blueprintMain valid-first duplicate did not keep the first record"
-    let previewDupValidCfg := mkCfg "preview-dup-valid"
-    let (previewDupValidOut, previewDupValidCode) ← IO.FS.withIsolatedStreams <|
-      Informal.buildSite { model := projectModel dupValidFirst } graphDoc ["--external-markup-render", "none"]
-        impls (config := previewDupValidCfg)
-    unless previewDupValidCode == 0 do
-      throw <| IO.userError
-        s!"Preview Informal.buildSite rejected valid-first duplicate: code={previewDupValidCode}, out={previewDupValidOut}"
-    let previewDupHtml ← IO.FS.readFile (previewDupValidCfg.destination / "html-single" / "index.html")
-    unless previewDupHtml.contains (toJson plainDupDecoded).compress do
-      throw <| IO.userError "Preview generator changed the canonicalized duplicate graph"
-    let plainDupInvalidCfg := mkCfg "plain-dup-invalid"
-    let (plainDupInvalidOut, plainDupInvalidCode) ← IO.FS.withIsolatedStreams <|
-      blueprintMain { model := projectModel dupInvalidFirst } graphDoc [] (extensionImpls := impls)
-        (config := plainDupInvalidCfg)
-    unless plainDupInvalidCode != 0 &&
-        plainDupInvalidOut.contains "actionable proof requires an incomplete proof" do
-      throw <| IO.userError
-        s!"Plain blueprintMain accepted invalid-first duplicate: code={plainDupInvalidCode}, out={plainDupInvalidOut}"
-    expectUnpublished plainDupInvalidCfg
-    let previewDupInvalidCfg := mkCfg "preview-dup-invalid"
-    let (previewDupInvalidOut, previewDupInvalidCode) ← IO.FS.withIsolatedStreams <|
-      Informal.buildSite { model := projectModel dupInvalidFirst } graphDoc ["--external-markup-render", "none"]
-        impls (config := previewDupInvalidCfg)
-    unless previewDupInvalidCode != 0 &&
-        previewDupInvalidOut.contains "actionable proof requires an incomplete proof" do
-      throw <| IO.userError
-        s!"Preview Informal.buildSite accepted invalid-first duplicate: code={previewDupInvalidCode}, out={previewDupInvalidOut}"
-    expectUnpublished previewDupInvalidCfg
+    let .ok dupValidFinished := Informal.GraphApi.finishData initial "dup-valid" dupValidFirst {}
+      | throw <| IO.userError "GraphApi.finishData rejected valid-first duplicate label"
+    let some dupValidNode := dupValidFinished.nodes[0]?
+      | throw <| IO.userError "GraphApi.finishData valid-first duplicate emitted empty nodes"
+    unless dupValidFinished.nodes.size == 1 && dupValidNode.actionableStage == some "statement" do
+      throw <| IO.userError "GraphApi.finishData valid-first duplicate did not keep the first record"
+    match Informal.GraphApi.finishData initial "dup-invalid" dupInvalidFirst {} with
+    | .ok _ =>
+      throw <| IO.userError "GraphApi.finishData accepted invalid-first duplicate label"
+    | .error err =>
+      unless err.contains "actionable proof requires an incomplete proof" do
+        throw <| IO.userError s!"Unexpected error for invalid-first duplicate label: {err}"
 
 end Verso.VersoBlueprintTests.BlueprintPreviewSchema
 

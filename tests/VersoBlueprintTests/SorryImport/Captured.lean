@@ -75,11 +75,13 @@ private def capturedAssessment? (model : RenderModel) (label : String) : Option 
 #guard_msgs in
 #eval show Lean.Elab.Term.TermElabM (Array String) from do
   let model ← Informal.captureRenderModel
+  let graph := model.graphModel
+  let summary := model.toSummary
   let stageMap := model.frontier.actionableStageMap
   let graphNode? (label : String) :=
-    model.graph.nodes.find? (·.label == Name.mkSimple label)
+    graph.nodes.find? (·.label == Name.mkSimple label)
   let summaryStatus (label : String) :=
-    model.summary.incompleteDetails.find? (·.label == Name.mkSimple label) |>.map (·.status)
+    summary.incompleteDetails.find? (·.label == Name.mkSimple label) |>.map (·.status)
   let graphMatchesAssessment (label : String) := Id.run do
     let some renderNode := model.nodes.find? (·.label == Name.mkSimple label) | return false
     let some graphNode := graphNode? label | return false
@@ -96,7 +98,7 @@ private def capturedAssessment? (model : RenderModel) (label : String) : Option 
     ("transitive source hole is retained", (summaryStatus "sorry.capture.inline").any
       (fun status => status.dependsOnSorry && !status.containsExplicitSorry)),
     ("complete declaration is absent from incomplete details", (summaryStatus "sorry.capture.complete").isNone),
-    ("incomplete source declarations remain inventoried", model.summary.incompleteDecls > 5),
+    ("incomplete source declarations remain inventoried", summary.incompleteDecls > 5),
     ("fresh native summary retains inline record type hole", (summaryStatus "sorry.capture.inline-record").any
       (fun status => status.hasTypeGap && status.containsExplicitSorry)),
     ("native proof completeness remains separate", (capturedAssessment? model "sorry.capture.both").any fun assessment =>

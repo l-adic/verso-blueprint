@@ -23,7 +23,7 @@ run_cmd do
   let declName := Lean.mkIdent `unrelatedTheorem
   Lean.Elab.Command.elabCommand (← `(@[blueprint "unrelated_theorem"] theorem $declName : True := trivial))
   let current ← Lean.Elab.Command.liftTermElabM Informal.captureRenderModel
-  unless isolatedModel.summary.totalEntries == 1 && current.summary.totalEntries == 2 do
+  unless isolatedModel.toSummary.totalEntries == 1 && current.toSummary.totalEntries == 2 do
     throwError "A captured project followed the caller's unrelated environment"
   let html ← renderManualDocHtmlString extension_impls% isolatedDocument
     (model := isolatedModel)
@@ -70,7 +70,7 @@ run_cmd do
 -- Captured nodes without a rendered target do not acquire graph membership or numbering.
 #eval withCapturedModel fun model => do
   let initialized := model.install (Verso.Genre.Manual.TraverseState.initialize {})
-  let beforeTraversal ← IO.ofExcept <| GraphApi.finishData initialized "before-traversal" model.graph {}
+  let beforeTraversal ← IO.ofExcept <| GraphApi.finishData initialized "before-traversal" model.graphModel {}
   unless beforeTraversal.nodes.isEmpty do
     throw <| IO.userError "Captured nodes counted as rendered graph nodes"
   let (blocks, _) ← traverseManualDocBlocksAndState extension_impls% isolatedDocument (model := model)
@@ -96,8 +96,7 @@ run_cmd do
   let (blocks, state) ← traverseManualBlocks blocks extension_impls%
   let _ ← renderManualBlocksHtmlWithState blocks extension_impls% state
     (logError := fun message => errors.modify (·.push message))
-  unless (← errors.get).any (·.contains "Missing captured Blueprint graph") &&
-      (← errors.get).any (·.contains "Missing captured Blueprint summary") do
+  unless (← errors.get).countP (·.contains "Missing captured Blueprint frontier") == 2 do
     throw <| IO.userError "Missing project overviews silently became empty data"
   -- A graph only selects project nodes, so even an empty selection needs the project.
   let emptySelection : Commands.GraphBlockData := { selection := some #[] }
@@ -105,8 +104,8 @@ run_cmd do
   unless (emptySelection.resolveModel state) matches .error _ &&
       (customSummary.resolve state).toOption.any (·.totalEntries == 0) do
     throw <| IO.userError "A graph selection resolved without a project, or a supplied summary required one"
-  let malformed := TraversalIndex.RenderOverviews.saveData state `graph (Json.str "invalid")
-    |> fun state => TraversalIndex.RenderOverviews.saveData state `summary (Json.str "invalid")
+  let malformed := TraversalIndex.RenderOverviews.saveData state `frontier (Json.str "invalid")
+    |> fun state => TraversalIndex.RenderOverviews.saveData state `groups (Json.str "invalid")
   for result in #[
       (({} : Commands.GraphBlockData).resolveModel malformed).map (fun _ => ()),
       (({} : Commands.SummaryBlockData).resolve malformed).map (fun _ => ())] do

@@ -5,6 +5,7 @@ Author: Emilio J. Gallego Arias
 -/
 
 import VersoBlueprint.Commands.Summary.Collect
+import VersoBlueprint.Commands.Summary.Html
 import VersoBlueprint.RenderModel
 import VersoBlueprintTests.BlueprintRealizationCapture
 

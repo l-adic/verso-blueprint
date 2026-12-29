@@ -30,14 +30,16 @@ open Lean Informal Verso.Genre
 
 #eval show Lean.Elab.Term.TermElabM Unit from do
   let model ← Informal.captureRenderModel
+  let graph := model.graphModel
+  let summary := model.toSummary
   liftM (m := IO) <| (do
     let some rendered := model.nodes.find? (·.label == `coherent_equal)
       | throw <| IO.userError "Capture omitted the selected node"
-    let some graphNode := model.graph.nodes.find? (·.label == `coherent_equal)
+    let some graphNode := graph.nodes.find? (·.label == `coherent_equal)
       | throw <| IO.userError "Graph omitted the selected node"
-    let some summaryItem := model.summary.pendingInformalEntries.find? (·.label == `coherent_equal)
+    let some summaryItem := summary.pendingInformalEntries.find? (·.label == `coherent_equal)
       | throw <| IO.userError "Summary omitted the selected formalization"
-    unless model.summary.totalEntries == 1 && graphNode.kind == some .definition &&
+    unless summary.totalEntries == 1 && graphNode.kind == some .definition &&
         rendered.priority == some "high" &&
         rendered.externalRefs.any (·.canonical == `CoherenceEqualA.declaration) &&
         rendered.externalRefs.any (·.canonical == `CoherenceEqualB.declaration) &&

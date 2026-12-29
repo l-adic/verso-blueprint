@@ -73,6 +73,18 @@ private def finalModel
     groupMetadata := model.groupMetadata.map (enrichGroup state)
   }
 
+/-- Derive the captured project `GraphModel` from `TraversalIndex.Nodes`, `groups`,
+and `frontier`, diagnosing uninitialized or malformed capture stores. -/
+def projectModel (state : TraverseState) : Except String Informal.Graph.GraphModel := do
+  let frontier : Frontier.Snapshot ← Informal.TraversalIndex.RenderOverviews.required state `frontier
+  let groups : Array (Name × String) ← Informal.TraversalIndex.RenderOverviews.required state `groups
+  let mut nodes : Array RenderNode := #[]
+  for decoded in Informal.TraversalIndex.Nodes.allEntries state do
+    match decoded with
+    | .error err => throw s!"Malformed rendering node '{err.canonicalName}': {err.message}"
+    | .ok stored => nodes := nodes.push stored.data
+  return Informal.Graph.ofRenderNodes nodes frontier.actionableStageMap groups
+
 /-- Resolve a graph selection against the captured project model, diagnosing an
 uninitialized or malformed project model. `none` selects the whole project;
 `some labels` induces the subgraph on `labels`, each of which must be a node the
@@ -80,7 +92,7 @@ whole-project graph shows. A captured node without a rendered occurrence, link o
 preview is not shown, so selecting it is an error rather than a smaller graph. -/
 def resolveModel (state : TraverseState) (selection : Option (Array Name)) :
     Except String Informal.Graph.GraphModel := do
-  let project : Informal.Graph.GraphModel ← Informal.TraversalIndex.RenderOverviews.required state `graph
+  let project ← projectModel state
   let some labels := selection | return project
   let shown : NameSet := (finalModel state project.canonicalize).nodes.foldl (·.insert ·.label) {}
   let unknown := labels.filter (!shown.contains ·)

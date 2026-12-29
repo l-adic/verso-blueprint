@@ -15,10 +15,12 @@ open Verso.VersoBlueprintTests.Blueprint.Support
 def checkBlockers (impls : Genre.Manual.ExtensionImpls) (doc : Doc.VersoDoc Genre.Manual)
     (model : RenderModel) : IO Unit := do
   let missing := Lean.Name.mkSimple "def:blocker.missing"
-  unless (model.graph.nodes.find? (·.label == missing)).any (·.actionableStage.isNone) &&
-      model.summary.missingLeanDecls.any (·.label == missing) &&
-      model.summary.coverageSplit.readyToFormalize == 1 &&
-      model.summary.coverageSplit.blockedOrIncomplete == 1 do
+  let graph := model.graphModel
+  let summary := model.toSummary
+  unless (graph.nodes.find? (·.label == missing)).any (·.actionableStage.isNone) &&
+      summary.missingLeanDecls.any (·.label == missing) &&
+      summary.coverageSplit.readyToFormalize == 1 &&
+      summary.coverageSplit.blockedOrIncomplete == 1 do
     throw <| IO.userError "A missing external declaration must be diagnosed and blocked in summary coverage"
 
   let out ← renderManualDocHtmlString impls doc (model := model)
@@ -29,14 +31,14 @@ def checkBlockers (impls : Genre.Manual.ExtensionImpls) (doc : Doc.VersoDoc Genr
     throw <| IO.userError "Expected both missing declarations and sorry proofs in the blockers list"
 
   let renderProof (decl : Lean.Name) (status : Data.ProvedStatus) := do
-    let summary := { model.summary with incompleteDetails := [{
-      label := Lean.Name.mkSimple "def:blocker.sorry"
-      kind := "theorem"
-      decl
-      isTheorem := true
-      status
-    }] }
-    renderManualDocHtmlString impls doc (model := { model with summary })
+    let sorryLabel := Lean.Name.mkSimple "def:blocker.sorry"
+    let nodes := model.nodes.map fun node =>
+      if node.label == sorryLabel then
+        { node with
+          summaryFacts := { node.summaryFacts with
+            incompleteDetails := #[{ decl, isTheorem := true, status }] } }
+      else node
+    renderManualDocHtmlString impls doc (model := { model with nodes })
   let hidden ← renderProof `Hidden.proof (.incomplete { knownSorry := #[{ location := .proof, origin := .unknown }] })
   unless hasSubstr hidden "Declaration with detected sorry:" &&
       hasSubstr hidden "sorry detected; in proof; refs: unknown" &&

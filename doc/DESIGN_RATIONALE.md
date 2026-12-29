@@ -321,11 +321,13 @@ The same flow can be read as four contracts:
    occurrence; it is not separately persisted. Numbering and statement/proof
    occurrence selection remain traversal responsibilities. Captured nodes without
    a rendered occurrence keep their authored labels as preview titles rather than
-   acquiring synthetic numbered headings. The model's captured
-   graph and summary live in `RenderOverviews`, and custom overview blocks can
-   select their own explicitly supplied data. Graph occurrences store only their
-   selection and options, resolving the shared project topology at finalization.
-   Overview commands do not build and discard a second project model.
+   acquiring synthetic numbered headings. The model's captured groups, completion,
+   frontier, and realization documents live in `RenderOverviews`; graphs and
+   summaries are derived lazily from `TraversalIndex.Nodes` and `RenderOverviews`
+   on demand, and custom overview blocks can still supply their own explicit
+   models. Graph occurrences store only their selection and options, resolving
+   the shared project topology at finalization. Overview commands do not build
+   and discard a second project model.
 
    `RenderingResolution` supplies pure queries over these stores. `occurrence`
    resolves a requested placement for HTML or TeX, preserving its source and
@@ -498,7 +500,7 @@ listed under Data Model and Status Semantics in the [roadmap](ROADMAP.md).
 | Numbering, hrefs, anchors, preview keys, and placement folding policy | Traversal for each HTML layout | In-memory `TraverseState` and `TraversalIndex` domains in the checked `HtmlDocument`. Emission projects the fields needed by site readers into the manifest and pages. | page rendering, preview manifest, browser triggers |
 | Statement/proof preview source blocks | Directive registration identifies authored prose. Traversal selects the occurrence. | `TraversalIndex.TraversalPreviews` stores the selected `PreviewCache.Entry` with its optional `bodySource` from `BlockOccurrence`. | manifest/cache emission, same-document manual grafts |
 | Summary metadata | Captured nodes own PR links, owners, effort and tags. The definition and theorem-like indexes select labels and supply declaration links. | The renderer reads metadata once per selected entry in label order and derives counts from the resulting rows. | Linked PRs, Missing owner, Missing effort and Untagged |
-| Public graph data | Elaboration plus completed traversal | shared captured `Informal.Graph.GraphModel` plus occurrence label selection/options in `TraversalIndex.Graphs`, then finalized once through `Informal.GraphApi.finishData` into private-constructor `GraphData`, after the artifact index has resolved each node's default preview | graph command rendering, browser runtime, custom graph consumers |
+| Public graph data | Elaboration plus completed traversal | derived on demand via `Informal.Graph.ofRenderNodes` from `TraversalIndex.Nodes`, `groups`, and `frontier` plus occurrence label selection/options in `TraversalIndex.Graphs`, then finalized once through `Informal.GraphApi.finishData` into private-constructor `GraphData`, after the artifact index has resolved each node's default preview | graph command rendering, browser runtime, custom graph consumers |
 | Lean code preview fragments | Traversal | `TraversalIndex.LeanCodePreviews` | Lean links, manifest/cache emission |
 | Project TeX macros | `RenderModel.projectTexPrelude` | `PreviewManifest.File.texPrelude` for detached consumers. Static pages and Slides inline the prelude so math renders without a manifest fetch. | KaTeX in pages, previews and Slides |
 | Formula rendering and project macro precedence | `Commands/preview-runtime-hydration.mjs` | Bundled into the standalone Manual script and React hosts so each can load independently | static pages, hydrated previews, Cast and Infoview |
@@ -1360,7 +1362,7 @@ the main stores in prose.
 | Index | Role | Functional map | Value description |
 | --- | --- | --- | --- |
 | `Nodes` | semantic domain | informal label -> `RenderNode` plus node anchor ids | Captured node semantics, external declarations, and literate declaration facts, enriched by traversal with numbering and occurrence presentation settings; canonical links follow the selected facet body. |
-| `RenderOverviews` | internal index | overview name -> captured graph or summary | Project overview data selected by the generator; custom blocks may supply their own models. |
+| `RenderOverviews` | internal index | overview name -> captured groups, completion, frontier, or realization documents | Project overview inputs captured alongside shared nodes; graph and summary blocks derive their views on demand or supply custom models. |
 | `OpenWork` | internal index | informal label -> `Array RealizationDisplay.OpenItem` | The worded open requests that concern a node, grouped once from the captured frontier. Not saved in `xref.json`. |
 | `CardLinks` | internal index | informal label -> `Array RealizationDisplay.LinkItem` | The worded links between realizations that a node's card shows. Not saved in `xref.json`. |
 | `InlineCode` | internal index | source code-block identity -> `InlineCodeData` plus code-panel anchor ids | Inline/literate Lean code data for a node: declared definitions/theorems, command ordering, proof/code folding settings, and the code panel destination. |
@@ -1382,7 +1384,7 @@ reasons:
 | Index | Main writers | Main readers | Normalization rule |
 | --- | --- | --- | --- |
 | `Nodes` | Rendering-model initialization and informal block traversal | `TraversalIndex.Nodes.capturedData?`, `TraversalIndex.Nodes.entries`, node rendering, graph finalization, relation-panel construction, and preview-manifest construction | Capture node semantics once, then add canonical occurrence data and anchors to the same record. Bulk readers use `Nodes.allEntries` for the captured project or `Nodes.entries` for document occurrences. |
-| `RenderOverviews` | Rendering-model initialization | Graph and summary blocks | Capture project graph and summary data once; occurrences keep their own display options and may explicitly select custom data. |
+| `RenderOverviews` | Rendering-model initialization | Graph, summary, and manifest blocks | Capture project groups, completion, frontier, and realization documents once; graphs and summaries derive lazily from `Nodes` plus `RenderOverviews`, while occurrences keep their own display options and may explicitly select custom data. |
 | `OpenWork` | Rendering-model initialization | Statement and proof cards, grafted cards, heading popups, and the summary's remainder | Group `Completion.foldOutstandingM` by the nodes each request concerns. The frontier owns the requests; this index only spares each card a scan of the project. |
 | `CardLinks` | Rendering-model initialization | Statement and proof cards, and grafted cards | `RealizationDisplay.Index` names each relation once per semantic endpoint node, including unstated policies. `OpenWork` and `CardLinks` share that lazy projection before selecting their rows. |
 | `InlineCode` | `Block.informalCode.traverse` | Informal block/code renderers | Store every distinct inline Lean code block under its source identity. The label index retains block identities in document order, and statement headers, summaries, and manifests resolve the complete collection. Inline code takes precedence over external declaration hints for the heading source when both are available. |

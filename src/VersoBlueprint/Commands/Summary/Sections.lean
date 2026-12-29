@@ -9,6 +9,7 @@ module
 public import Lean
 public import Verso
 public import VersoManual
+public import VersoBlueprint.Commands.Summary.Collect
 public import VersoBlueprint.Commands.Summary.Html
 public import VersoBlueprint.Informal.Block.Common
 public import VersoBlueprint.Informal.OpenWork
@@ -409,10 +410,9 @@ structure SummaryBlockData where
 deriving FromJson, ToJson
 
 def SummaryBlockData.resolve (data : SummaryBlockData) (state : TraverseState) : Except String Summary := do
-  let summary ← match data.summary with
-    | some summary => pure summary
-    | Option.none => Informal.TraversalIndex.RenderOverviews.required state `summary
-  return { summary with showDebugDiagnostics := data.showDebugDiagnostics }
+  match data.summary with
+  | some summary => pure { summary with showDebugDiagnostics := data.showDebugDiagnostics }
+  | Option.none => buildSummaryFromState state data.showDebugDiagnostics
 
 private def summaryBlockToHtml
     (renderPreview : PreviewResources.Render := PreviewResources.immediate)

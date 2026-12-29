@@ -6,8 +6,6 @@ Author: Emilio J. Gallego Arias
 
 module
 
-public import VersoBlueprint.Commands.Graph.Data
-public import VersoBlueprint.Commands.Summary.Sections
 public import VersoBlueprint.ExternalRefSnapshot.Data
 public import VersoBlueprint.Informal.CardLinks
 public import VersoBlueprint.Informal.OpenWork
@@ -26,11 +24,12 @@ namespace Informal
 /--
 Runtime rendering data captured after project imports. Its nodes become the traversal's
 canonical registry; blocks contain references and presentation settings only.
+Graphs and summaries are derived lazily from `nodes`, `groups`, `completion`, and `frontier`.
 -/
 structure RenderModel where
   nodes : Array RenderNode := #[]
-  graph : Graph.GraphModel := {}
-  summary : Commands.Summary := {}
+  groups : Array (Name × String) := #[]
+  completion : Option Realizations.Assessment.Completion.Progress := none
   frontier : Frontier.Snapshot := default
   realizationDocuments : Array RealizationDocuments.Payload := #[]
   docstringBlocks : Realizations.Capture.RenderDocstrings := {}
@@ -45,13 +44,17 @@ def RenderModel.resolveStatementBlocks? (model : RenderModel) (ref : StatementBl
     Option Realizations.Capture.PreparedBlocks :=
   ref.resolve? model.docstringBlocks.lookup?
 
+/-- Pure graph projection derived from this model's captured nodes, frontier actions,
+and group titles. -/
+def RenderModel.graphModel (model : RenderModel) : Graph.GraphModel :=
+  Graph.ofRenderNodes model.nodes model.frontier.actionableStageMap model.groups
+
 /-- Initialize the same node registry later completed by document traversal. -/
 def RenderModel.install (model : RenderModel) (state : TraverseState) : TraverseState :=
   let state := TraversalIndex.installRenderSources state model.nodes model.docstringBlocks
     model.projectTexPreludeChunks model.externalDeclSnippets
-  let state := TraversalIndex.RenderOverviews.saveData state `graph model.graph
-  let state := TraversalIndex.RenderOverviews.saveData state `summary model.summary
-  let state := TraversalIndex.RenderOverviews.saveData state `completion model.summary.completion
+  let state := TraversalIndex.RenderOverviews.saveData state `groups model.groups
+  let state := TraversalIndex.RenderOverviews.saveData state `completion model.completion
   let state := TraversalIndex.RenderOverviews.saveData state `frontier model.frontier
   let index := RealizationDisplay.Index.ofRecords model.frontier.toRecords
   let state := OpenWork.install state index model.frontier

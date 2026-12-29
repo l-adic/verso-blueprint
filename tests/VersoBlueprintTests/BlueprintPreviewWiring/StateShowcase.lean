@@ -113,8 +113,9 @@ Statement with an intentionally unresolved graph dependency, `def:showcase.ghost
     let out ← renderManualDocHtmlString manualImpls stateShowcaseDoc (model := model)
     let assessmentFor? (label : String) :=
       (model.nodes.find? (·.label == Lean.Name.mkSimple label)).bind (·.assessment)
+    let graph := model.graphModel
     let graphNode? (label : String) :=
-      model.graph.nodes.find? (·.label == Lean.Name.mkSimple label)
+      graph.nodes.find? (·.label == Lean.Name.mkSimple label)
     let nativeBase := (assessmentFor? "def:showcase.base").any fun assessment =>
       assessment.hasNative && assessment.statementLocallyComplete &&
         assessment.implementation == some .complete && assessment.isComplete

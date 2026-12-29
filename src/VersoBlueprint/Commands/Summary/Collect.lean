@@ -14,13 +14,14 @@ public import VersoBlueprint.Data
 public import VersoBlueprint.Environment
 public import VersoBlueprint.Graph
 public import VersoBlueprint.Informal.Block.Common
+public import VersoBlueprint.RenderModel.Data
 
 public section
 
 namespace Informal.Commands
 
 /-!
-Collects the assembled Blueprint environment into the serializable summary payload.
+Collects captured Blueprint nodes and frontier state into the serializable summary payload.
 -/
 
 open Lean
@@ -48,19 +49,18 @@ deriving Inhabited
 private def UsageCounts.directUses (counts : UsageCounts) : Nat :=
   counts.statementUses + counts.proofUses
 
-private def buildUsageMaps (snapshot : Realizations.Assessment.Snapshot)
-    (entries : Array (Name × Realizations.Node)) : NameMap UsageCounts × NameMap (Array Name) := Id.run do
+private def buildUsageMaps (entries : Array RenderNode) :
+    NameMap UsageCounts × NameMap (Array Name) := Id.run do
   let mut counts : NameMap UsageCounts := {}
   let mut reverse : NameMap (Array Name) := {}
-  for (source, _) in entries do
-    let uses := snapshot.defaultGraphUses source
-    for (target, deps) in Relation.byTarget (uses `statement) (uses `proof) do
+  for node in entries do
+    for (target, deps) in Relation.byTarget node.statementUses node.proofUses do
       let usage := deps.foldl (init := counts.getD target {}) fun acc dep =>
         match dep.facet with
         | .statement => { acc with statementUses := acc.statementUses + 1 }
         | .proof => { acc with proofUses := acc.proofUses + 1 }
       counts := counts.insert target usage
-      reverse := reverse.alter target fun labels => some ((labels.getD #[]).push source)
+      reverse := reverse.alter target fun labels => some ((labels.getD #[]).push node.label)
   return (counts, reverse)
 
 partial def downstreamUseCount (reverseMap : NameMap (Array Name))
@@ -96,117 +96,27 @@ private def entryStatusFlags (assessment : Validation.NodeAssessment) : EntrySta
 private def mkIndexItem (label : Name) (kind : Data.NodeKind) (leanObjects : List Name := []) : IndexItem :=
   { label, kind := toString kind, leanObjects }
 
-private def defaultLeanRealizations (snapshot : Realizations.Assessment.Snapshot) (label : Name) :
-    Array Realizations.Realization :=
-  snapshot.nativeRealizationsFor label
-
-private def hasCuratedProse (snapshot : Realizations.Assessment.Snapshot)
-    (node : Data.NodeInventory) (role : Name) : Bool :=
-  (node.defaultCuratedSource? role).any fun source =>
-    let key := source.selectedDocumentKey
-    (snapshot.registry.realization? (source.destination.keyFor role)).any fun realization =>
-      realization.documents.contains key &&
-        (snapshot.registry.document? key).any (fun document => !document.text.trimAscii.isEmpty)
-
-/- Summary detail rows preserve fresh native provider inventory for inspection.
-They are not closure/completion authority; semantic completion is projected from
-the admitted Registry into NodeAssessment above. -/
-private structure NodeLeanSummary where
-  leanDecls : Nat := 0
-  incompleteDecls : Nat := 0
-  leanObjects : List Name := []
-  incompleteDetails : List IncompleteItem := []
-  missingLeanDecls : List MissingLeanDeclItem := []
-deriving Inhabited
-
-private def nodeLeanSummary (snapshot : Realizations.Assessment.Snapshot) (label : Name)
-    (node : Realizations.Node) : NodeLeanSummary := Id.run do
-  let realizations := defaultLeanRealizations snapshot label
-  let declarations := (realizations.flatMap (·.declarations)).foldl
-    (init := #[]) fun acc declaration =>
-      if acc.any (·.object == declaration.object) then acc else acc.push declaration
-  let checks := snapshot.nativeCheckContracts realizations
-  let incompleteDecls := declarations.filter fun declaration =>
-    checks.any fun check => check.object == declaration.object &&
-      check.required.any fun (key, _) => !(snapshot.registry.localResult key).complete
-  let missing (declaration : Realizations.Declaration) :=
-    declaration.sourceIssues.any (·.code == DiagnosticCode.missingDeclaration)
-  let incompleteDetails := snapshot.nativeChecks.foldl (init := #[]) fun items checked =>
-    if !checked.status.isIncomplete || !checks.any (snapshot.acceptsNativeCheck · checked) ||
-        !declarations.any (fun d => d.object == checked.declaration && !missing d) ||
-        items.any (·.decl == checked.declaration.native.toName) then
-      items
-    else
-      items.push {
-        label
-        kind := toString node.kind
-        decl := checked.declaration.native.toName
-        isTheorem := checked.kind.any (·.isTheoremLike)
-        status := checked.status
-      }
-  let missingLeanDecls : List MissingLeanDeclItem := ((declarations.filter missing).map fun declaration =>
-    { label, kind := toString node.kind
-      written := declaration.object.native.toName, canonical := declaration.object.native.toName }).toList
-  return {
-    leanDecls := declarations.size
-    incompleteDecls := incompleteDecls.size
-    leanObjects := declarations.foldl (init := #[]) (fun names declaration =>
-      pushUnique names declaration.object.native.toName) |>.toList
-    incompleteDetails := incompleteDetails.toList
-    missingLeanDecls
-  }
-
-/- Render failures are retained registration-time presentation facts, not fresh
-proof evidence. Restrict them to associations selected by this exact current
-default Lean realization and its captured context. -/
-private def nodeRenderFailures (state : Environment.State) (snapshot : Realizations.Assessment.Snapshot)
-    (label : Name) (node : Realizations.Node) : List RenderFailureItem := Id.run do
-  let realizations := defaultLeanRealizations snapshot label
-  let mut failures : Array RenderFailureItem := #[]
-  for record in state.factRecords do
-    if record.label != label then continue
-    for association in record.nativeAssociations do
-      let selected := realizations.any fun realization =>
-        association.context == realization.context &&
-          association.keyFor realization.key.role == realization.key &&
-          realization.declarations.any (fun declaration =>
-            declaration.object.native == association.reference.canonical.toString)
-      if !selected then continue
-      if let some failure := Informal.externalRenderFailure? association.reference then
-        if !failures.any (·.canonical == failure.decl.canonical) then
-          failures := failures.push {
-            label
-            kind := toString node.kind
-            written := failure.decl.written
-            canonical := failure.decl.canonical
-            message := failure.message
-          }
-  return failures.toList
-
-private def ownerDisplayName (state : Environment.State) (node : Realizations.Node) : Option String :=
+private def ownerDisplayName (node : RenderNode) : Option String :=
   match node.owner with
-  | some owner =>
-    match state.authors.get? owner with
-    | some info => some info.displayName
-    | none => some owner.toString
+  | some owner => some (node.ownerDisplayName.getD owner.toString)
   | none => none
 
-private def mkActionableItem? (state : Environment.State)
+private def mkActionableItem?
     (assessment : Validation.NodeAssessment) (stage? : Option String)
     (usageMap : NameMap UsageCounts) (reverseMap : NameMap (Array Name))
-    (label : Name) (node : Realizations.Node) (leanObjects : List Name) : Option PriorityItem :=
+    (node : RenderNode) (leanObjects : List Name) : Option PriorityItem :=
   let (statementStatus, proofStatus) := Informal.Graph.statusesForAssessment assessment stage?
   match stage? with
   | Option.none => Option.none
   | Option.some stage =>
-    let usage := usageMap.getD label {}
-    let downstreamUses := downstreamUseCount reverseMap (reverseMap.getD label #[]).toList
+    let usage := usageMap.getD node.label {}
+    let downstreamUses := downstreamUseCount reverseMap (reverseMap.getD node.label #[]).toList
     Option.some {
-      label
+      label := node.label
       kind := toString node.kind
       stage
       priority := node.priority
-      ownerDisplayName := ownerDisplayName state node
+      ownerDisplayName := ownerDisplayName node
       effort := node.effort
       prUrl := node.prUrl
       issueUrl := node.issueUrl
@@ -228,43 +138,34 @@ private def addParentTheoremLikeItem (groups : NameMap (List IndexItem)) (parent
     NameMap (List IndexItem) :=
   groups.insert parent (item :: groups.getD parent [])
 
-private structure SummaryNodeDetails where
-  assessment : Validation.NodeAssessment
-  leanSummary : NodeLeanSummary
-deriving Inhabited
-
 private structure SummaryBuildContext where
-  state : Environment.State
-  snapshot : Realizations.Assessment.Snapshot
   actionableStages : NameMap String
-  entries : Array (Name × Realizations.Node)
-  nodeDetails : Std.HashMap Name SummaryNodeDetails
+  entries : Array RenderNode
+  entriesByLabel : Std.HashMap Name RenderNode
   parentChildren : NameMap (Array Name)
   groupHeaders : NameMap String
   usageMap : NameMap UsageCounts
   reverseMap : NameMap (Array Name)
 
-private def mkSummaryBuildContext (state : Environment.State) (snapshot : Realizations.Assessment.Snapshot)
-    (assessmentFor : Name → Validation.NodeAssessment)
-    (actionableStages : NameMap String) : SummaryBuildContext :=
-  let entries := snapshot.registry.nodes.map fun node => (node.label, node)
-  let nodeDetails := entries.foldl (init := ({} : Std.HashMap Name SummaryNodeDetails)) fun acc (label, node) =>
-    acc.insert label {
-      assessment := assessmentFor label
-      leanSummary := nodeLeanSummary snapshot label node }
-  let parentChildren := entries.foldl (init := ({} : NameMap (Array Name))) fun acc (child, node) =>
+private def mkSummaryBuildContext (nodes : Array RenderNode)
+    (actionableStages : NameMap String)
+    (groups : Array (Name × String)) : SummaryBuildContext :=
+  let entries := nodes.qsort (fun a b => a.label.toString < b.label.toString)
+  let entriesByLabel := entries.foldl (init := ({} : Std.HashMap Name RenderNode)) fun acc node =>
+    acc.insert node.label node
+  let parentChildren := entries.foldl (init := ({} : NameMap (Array Name))) fun acc node =>
     match node.parent with
     | none => acc
-    | some parent => acc.insert parent ((acc.getD parent #[]).push child)
-  let (usageMap, reverseMap) := buildUsageMaps snapshot entries
+    | some parent => acc.insert parent ((acc.getD parent #[]).push node.label)
+  let groupHeaders := groups.foldl (init := ({} : NameMap String)) fun acc (label, title) =>
+    acc.insert label title
+  let (usageMap, reverseMap) := buildUsageMaps entries
   {
-    state
-    snapshot
     actionableStages
     entries
-    nodeDetails
+    entriesByLabel
     parentChildren
-    groupHeaders := state.groups
+    groupHeaders
     usageMap
     reverseMap
   }
@@ -272,26 +173,22 @@ private def mkSummaryBuildContext (state : Environment.State) (snapshot : Realiz
 private def SummaryBuildContext.downstreamUses (ctx : SummaryBuildContext) (label : Name) : Nat :=
   downstreamUseCount ctx.reverseMap (ctx.reverseMap.getD label #[]).toList
 
-/-- Every entry and group child comes from the admitted entries used to fill the map. -/
 private def SummaryBuildContext.assessmentFor (ctx : SummaryBuildContext) (label : Name) :
     Validation.NodeAssessment :=
-  (ctx.nodeDetails[label]!).assessment
+  ((ctx.entriesByLabel[label]?).bind (·.assessment)).getD {}
 
-private def SummaryBuildContext.leanSummaryFor (ctx : SummaryBuildContext) (label : Name) :
-    NodeLeanSummary :=
-  (ctx.nodeDetails[label]!).leanSummary
+private def SummaryBuildContext.summaryFactsFor (ctx : SummaryBuildContext) (label : Name) :
+    NodeSummaryFacts :=
+  ((ctx.entriesByLabel[label]?).map (·.summaryFacts)).getD {}
 
 private def SummaryBuildContext.actionableItem? (ctx : SummaryBuildContext)
-    (label : Name) (node : Realizations.Node) : Option PriorityItem :=
-  mkActionableItem? ctx.state (ctx.assessmentFor label) (ctx.actionableStages.get? label)
-    ctx.usageMap ctx.reverseMap label node (ctx.leanSummaryFor label).leanObjects
+    (node : RenderNode) : Option PriorityItem :=
+  mkActionableItem? (node.assessment.getD {}) (ctx.actionableStages.get? node.label)
+    ctx.usageMap ctx.reverseMap node node.summaryFacts.leanObjects.toList
 
 private def SummaryBuildContext.childEntries (ctx : SummaryBuildContext) (children : Array Name) :
-    Array (Name × Realizations.Node) :=
-  children.foldl (init := #[]) fun acc child =>
-    match ctx.entries.find? (·.1 == child) with
-    | some entry => acc.push entry
-    | none => acc
+    Array RenderNode :=
+  children.filterMap fun child => ctx.entriesByLabel[child]?
 
 private def Summary.bumpNodeKindStatus (summary : Summary)
     (kind : Data.NodeKind) (flags : EntryStatusFlags) : Summary :=
@@ -332,20 +229,44 @@ private def Summary.bumpAxiomStatus (summary : Summary) (flags : EntryStatusFlag
     summary
 
 private def collectSummaryOverview (ctx : SummaryBuildContext) : Summary :=
-  ctx.entries.foldl (init := ({} : Summary)) fun acc (label, node) =>
-    let assessment := ctx.assessmentFor label
-    let inventory := (ctx.state.inventory.get? label).getD {}
-    let hasStatement := hasCuratedProse ctx.snapshot inventory `statement
-    let hasProof := hasCuratedProse ctx.snapshot inventory `proof
+  ctx.entries.foldl (init := ({} : Summary)) fun acc node =>
+    let label := node.label
+    let assessment := node.assessment.getD {}
+    let facts := node.summaryFacts
+    let hasStatement := facts.hasStatementProse
+    let hasProof := facts.hasProofProse
     let hasCode := assessment.hasNative
     let statusFlags := entryStatusFlags assessment
-    let leanSummary := ctx.leanSummaryFor label
-    let renderFailures := nodeRenderFailures ctx.state ctx.snapshot label node
+    let kindStr := toString node.kind
+    let leanObjects := facts.leanObjects.toList
+    let incompleteDetails : List IncompleteItem :=
+      facts.incompleteDetails.toList.map fun fact => {
+        label
+        kind := kindStr
+        decl := fact.decl
+        isTheorem := fact.isTheorem
+        status := fact.status
+      }
+    let missingLeanDecls : List MissingLeanDeclItem :=
+      facts.missingLeanDecls.toList.map fun decl => {
+        label
+        kind := kindStr
+        written := decl
+        canonical := decl
+      }
+    let renderFailures : List RenderFailureItem :=
+      facts.renderFailures.toList.map fun fact => {
+        label
+        kind := kindStr
+        written := fact.written
+        canonical := fact.canonical
+        message := fact.message
+      }
     -- This is authored prose coverage inventory, not a validation requirement:
     -- prose can remain unassessed without erasing the fact that it is absent.
     let missingProseCoverage := hasCode &&
       ((node.kind.isTheoremLike && !hasProof) || !hasStatement)
-    let item := mkIndexItem label node.kind leanSummary.leanObjects
+    let item := mkIndexItem label node.kind leanObjects
     let pendingInformalEntries :=
       if missingProseCoverage then item :: acc.pendingInformalEntries else acc.pendingInformalEntries
     -- The two indexes partition the catalog, including entries without rendered occurrences.
@@ -361,10 +282,10 @@ private def collectSummaryOverview (ctx : SummaryBuildContext) : Summary :=
       informalOnlyEntries := acc.informalOnlyEntries + (if hasStatement && !hasCode then 1 else 0)
       totalStatus := bumpEntryStatus acc.totalStatus statusFlags
       pendingInformalEntries
-      leanDecls := acc.leanDecls + leanSummary.leanDecls
-      incompleteDecls := acc.incompleteDecls + leanSummary.incompleteDecls
-      incompleteDetails := leanSummary.incompleteDetails ++ acc.incompleteDetails
-      missingLeanDecls := leanSummary.missingLeanDecls ++ acc.missingLeanDecls
+      leanDecls := acc.leanDecls + facts.leanDecls
+      incompleteDecls := acc.incompleteDecls + facts.incompleteDecls
+      incompleteDetails := incompleteDetails ++ acc.incompleteDetails
+      missingLeanDecls := missingLeanDecls ++ acc.missingLeanDecls
       renderFailures := renderFailures ++ acc.renderFailures
       definitionIndex
       theoremLikeIndex
@@ -374,12 +295,12 @@ private def collectSummaryOverview (ctx : SummaryBuildContext) : Summary :=
     |>.bumpAxiomStatus statusFlags
 
 private def collectTheoremLikeByParent (ctx : SummaryBuildContext) : List ParentTheoremGroup :=
-  let grouped := ctx.entries.foldl (init := ({} : NameMap (List IndexItem))) fun acc (label, node) =>
+  let grouped := ctx.entries.foldl (init := ({} : NameMap (List IndexItem))) fun acc node =>
     if node.kind.isTheoremLike then
-      let leanObjects := (ctx.leanSummaryFor label).leanObjects
+      let leanObjects := node.summaryFacts.leanObjects.toList
       match node.parent with
       | some parent =>
-        let item : IndexItem := mkIndexItem label node.kind leanObjects
+        let item : IndexItem := mkIndexItem node.label node.kind leanObjects
         addParentTheoremLikeItem acc parent item
       | none => acc
     else
@@ -392,30 +313,30 @@ private def collectTheoremLikeByParent (ctx : SummaryBuildContext) : List Parent
       { parent, header, entries := items.reverse } :: acc
 
 private def collectActionableItems (ctx : SummaryBuildContext) : List PriorityItem :=
-  let items := ctx.entries.foldl (init := #[]) fun acc (label, node) =>
-    match ctx.actionableItem? label node with
+  let items := ctx.entries.foldl (init := #[]) fun acc node =>
+    match ctx.actionableItem? node with
     | none => acc
     | some item => acc.push item
   (sortPriorityItems items).toList
 
-private def usageItem? (ctx : SummaryBuildContext) (label : Name) (node : Realizations.Node) : Option UsageItem :=
-  let usage := ctx.usageMap.getD label {}
+private def usageItem? (ctx : SummaryBuildContext) (node : RenderNode) : Option UsageItem :=
+  let usage := ctx.usageMap.getD node.label {}
   if usage.directUses == 0 then
     none
   else
     some {
-      label
+      label := node.label
       kind := toString node.kind
       statementUses := usage.statementUses
       proofUses := usage.proofUses
       directUses := usage.directUses
-      downstreamUses := ctx.downstreamUses label
-      leanObjects := (ctx.leanSummaryFor label).leanObjects
+      downstreamUses := ctx.downstreamUses node.label
+      leanObjects := node.summaryFacts.leanObjects.toList
     }
 
 private def collectUsageItems (ctx : SummaryBuildContext) : List UsageItem :=
-  let items := ctx.entries.foldl (init := #[]) fun acc (label, node) =>
-    match usageItem? ctx label node with
+  let items := ctx.entries.foldl (init := #[]) fun acc node =>
+    match usageItem? ctx node with
     | none => acc
     | some item => acc.push item
   (sortUsageItems items).toList
@@ -454,11 +375,11 @@ private def collectGroupHealth (ctx : SummaryBuildContext) : List GroupHealthIte
       acc
     else
       let childEntries := ctx.childEntries children
-      let counts := childEntries.foldl (init := ({} : GroupHealthCounts)) fun counts (child, _) =>
-        counts.addEntry ctx child
+      let counts := childEntries.foldl (init := ({} : GroupHealthCounts)) fun counts node =>
+        counts.addEntry ctx node.label
       let nextPriority? :=
-        let candidates := childEntries.foldl (init := #[]) fun acc (child, node) =>
-          match ctx.actionableItem? child node with
+        let candidates := childEntries.foldl (init := #[]) fun acc node =>
+          match ctx.actionableItem? node with
           | none => acc
           | some item => acc.push item
         let sorted := sortPriorityItems candidates
@@ -481,45 +402,45 @@ private def collectGroupHealth (ctx : SummaryBuildContext) : List GroupHealthIte
   (sortGroupHealthItems items).toList
 
 private def collectCoverageSplit (ctx : SummaryBuildContext) : CoverageSplit :=
-  ctx.entries.foldl (init := ({} : CoverageSplit)) fun acc (label, _) =>
-    let assessment := ctx.assessmentFor label
+  ctx.entries.foldl (init := ({} : CoverageSplit)) fun acc node =>
+    let assessment := node.assessment.getD {}
     if !assessment.hasNative then
       acc
     else if assessment.isComplete then
       { acc with requirementsComplete := acc.requirementsComplete + 1 }
     else if assessment.isLocallyComplete then
       { acc with nativeCompleteRequirementsPending := acc.nativeCompleteRequirementsPending + 1 }
-    else if (ctx.actionableStages.get? label).isSome then
+    else if (ctx.actionableStages.get? node.label).isSome then
       { acc with readyToFormalize := acc.readyToFormalize + 1 }
     else
       { acc with blockedOrIncomplete := acc.blockedOrIncomplete + 1 }
 
 private def collectDependencyLoadItems (ctx : SummaryBuildContext) : List DependencyLoadItem :=
-  let items := ctx.entries.foldl (init := #[]) fun acc (label, node) =>
-    let statementDeps := ctx.snapshot.defaultGraphUses label `statement
-    let proofDeps := ctx.snapshot.defaultGraphUses label `proof
+  let items := ctx.entries.foldl (init := #[]) fun acc node =>
+    let statementDeps := node.statementUses
+    let proofDeps := node.proofUses
     let totalDeps := (Relation.byTarget statementDeps proofDeps).size
     if totalDeps == 0 then
       acc
     else
-      let usage := ctx.usageMap.getD label {}
+      let usage := ctx.usageMap.getD node.label {}
       acc.push {
-        label
+        label := node.label
         kind := toString node.kind
         statementDeps := statementDeps.size
         proofDeps := proofDeps.size
         totalDeps
         directUses := usage.directUses
-        downstreamUses := ctx.downstreamUses label
-        leanObjects := (ctx.leanSummaryFor label).leanObjects
+        downstreamUses := ctx.downstreamUses node.label
+        leanObjects := node.summaryFacts.leanObjects.toList
       }
   (sortDependencyLoadItems items).toList
 
-private def collectIndexItems (ctx : SummaryBuildContext) (keep : Name → Realizations.Node → Bool) :
+private def collectIndexItems (ctx : SummaryBuildContext) (keep : RenderNode → Bool) :
     List IndexItem :=
-  ctx.entries.foldl (init := []) fun acc (label, node) =>
-    if keep label node then
-      mkIndexItem label node.kind (ctx.leanSummaryFor label).leanObjects :: acc
+  ctx.entries.foldl (init := []) fun acc node =>
+    if keep node then
+      mkIndexItem node.label node.kind node.summaryFacts.leanObjects.toList :: acc
     else
       acc
   |>.reverse
@@ -530,9 +451,9 @@ private structure ProofDebtCounts where
   missingDecls : Nat := 0
 
 private def ProofDebtCounts.addNode (counts : ProofDebtCounts)
-    (summary : NodeLeanSummary) : ProofDebtCounts :=
-  let incompleteDeclCount := summary.incompleteDecls
-  let missingDeclCount := summary.missingLeanDecls.length
+    (facts : NodeSummaryFacts) : ProofDebtCounts :=
+  let incompleteDeclCount := facts.incompleteDecls
+  let missingDeclCount := facts.missingLeanDecls.size
   let hasDebt := incompleteDeclCount > 0 || missingDeclCount > 0
   {
     affectedEntries := counts.affectedEntries + (if hasDebt then 1 else 0)
@@ -547,7 +468,7 @@ private def collectProofDebtHotspots (ctx : SummaryBuildContext) : List DebtHots
   let items := ctx.parentChildren.toArray.foldl (init := #[]) fun acc (parent, children) =>
     let counts :=
       children.foldl (init := ({} : ProofDebtCounts)) fun counts child =>
-        counts.addNode (ctx.leanSummaryFor child)
+        counts.addNode (ctx.summaryFactsFor child)
     let totalDebt := counts.totalDebt
     if totalDebt == 0 then
       acc
@@ -563,15 +484,15 @@ private def collectProofDebtHotspots (ctx : SummaryBuildContext) : List DebtHots
   (sortDebtHotspotItems items).toList
 
 private def collectOwnerRollups (ctx : SummaryBuildContext) : List OwnerRollupItem :=
-  let rollups := ctx.entries.foldl (init := ({} : NameMap OwnerRollupItem)) fun acc (label, node) =>
+  let rollups := ctx.entries.foldl (init := ({} : NameMap OwnerRollupItem)) fun acc node =>
     match node.owner with
     | none => acc
     | some owner =>
-      let actionableItem? := ctx.actionableItem? label node
+      let actionableItem? := ctx.actionableItem? node
       let actionable := actionableItem?.isSome
       let quickWin := actionableItem?.map priorityItemIsQuickWin |>.getD false
       let linkedPr := node.prUrl.isSome
-      let displayName := (ownerDisplayName ctx.state node).getD owner.toString
+      let displayName := (ownerDisplayName node).getD owner.toString
       let cur := acc.getD owner { owner, displayName }
       acc.insert owner {
         cur with
@@ -583,8 +504,8 @@ private def collectOwnerRollups (ctx : SummaryBuildContext) : List OwnerRollupIt
   (sortOwnerRollupItems (rollups.toArray.map fun pair => pair.2)).toList
 
 private def collectTagRollups (ctx : SummaryBuildContext) : List TagRollupItem :=
-  let rollups := ctx.entries.foldl (init := ({} : Std.HashMap String TagRollupItem)) fun acc (label, node) =>
-    let actionableItem? := ctx.actionableItem? label node
+  let rollups := ctx.entries.foldl (init := ({} : Std.HashMap String TagRollupItem)) fun acc node =>
+    let actionableItem? := ctx.actionableItem? node
     let actionable := actionableItem?.isSome
     let quickWin := actionableItem?.map priorityItemIsQuickWin |>.getD false
     let linkedPr := node.prUrl.isSome
@@ -599,6 +520,85 @@ private def collectTagRollups (ctx : SummaryBuildContext) : List TagRollupItem :
       }
   (sortTagRollupItems (rollups.toArray.map fun pair => pair.2)).toList
 
+/-- Derive a `Summary` purely from captured `RenderNode`s, frontier actionable stages,
+group titles, and optional completion progress. -/
+def buildSummaryFromNodes (nodes : Array RenderNode)
+    (actionableStages : NameMap String := {})
+    (groups : Array (Name × String) := #[])
+    (completion : Option Realizations.Assessment.Completion.Progress := none)
+    (showDebugDiagnostics : Bool := false) : Summary :=
+  let ctx := mkSummaryBuildContext nodes actionableStages groups
+  let summary := collectSummaryOverview ctx
+  let actionableItems := collectActionableItems ctx
+  let actionablePriorities := actionableItems.filter (·.downstreamUses > 0)
+  {
+    summary with
+      completion
+      showDebugDiagnostics
+      theoremLikeByParent := collectTheoremLikeByParent ctx
+      actionablePriorities
+      mostUsed := collectUsageItems ctx
+      groupHealth := collectGroupHealth ctx
+      coverageSplit := collectCoverageSplit ctx
+      heaviestPrerequisites := collectDependencyLoadItems ctx
+      noPrerequisites := collectIndexItems ctx fun node =>
+        node.statementUses.isEmpty && node.proofUses.isEmpty
+      noDependents := collectIndexItems ctx fun node =>
+        (ctx.usageMap.getD node.label {}).directUses == 0
+      proofDebtHotspots := collectProofDebtHotspots ctx
+      quickWins := actionableItems.filter priorityItemIsQuickWin
+      ownerRollups := collectOwnerRollups ctx
+      tagRollups := collectTagRollups ctx
+  }
+
+/-- Lazily derive a `Summary` from completed or initialized `TraverseState` stores
+(`TraversalIndex.Nodes`, `frontier`, `groups`, and optional `completion`). -/
+def buildSummaryFromState (state : Verso.Genre.Manual.TraverseState)
+    (showDebugDiagnostics : Bool := false) : Except String Summary := do
+  let frontier : Frontier.Snapshot ← TraversalIndex.RenderOverviews.required state `frontier
+  let groups : Array (Name × String) ← TraversalIndex.RenderOverviews.required state `groups
+  let completion : Option Realizations.Assessment.Completion.Progress ←
+    if (state.getDomainObject? TraversalIndex.RenderOverviews.spec.name "completion").isNone then
+      pure none
+    else
+      TraversalIndex.RenderOverviews.required state `completion
+  let mut nodes : Array RenderNode := #[]
+  for decoded in TraversalIndex.Nodes.allEntries state do
+    match decoded with
+    | .error err => throw s!"Malformed rendering node '{err.canonicalName}': {err.message}"
+    | .ok stored => nodes := nodes.push stored.data
+  return buildSummaryFromNodes nodes frontier.actionableStageMap groups completion showDebugDiagnostics
+
+def buildSummaryOfState (state : Environment.State) (snapshot : Realizations.Assessment.Snapshot)
+    (showDebugDiagnostics : Bool := false)
+    (assessmentFor : Name → Validation.NodeAssessment := snapshot.assessmentFor)
+    (actionableStages : NameMap String := snapshot.actionableStageMap)
+    (completion : Realizations.Assessment.Completion.Progress := snapshot.completionIndex.progress) : Summary :=
+  let nativeChecks : Std.HashMap Realizations.ObjectKey Validation.NativeLean.CheckedDeclaration :=
+    snapshot.nativeChecks.foldl (fun checks checked => checks.insert checked.declaration checked) {}
+  let factAssociations := TraversalIndex.Nodes.factRecordsByLabel state
+  let nodes : Array RenderNode := snapshot.registry.nodes.map fun node =>
+    let inv := (state.inventory.get? node.label).getD {}
+    let summaryFacts := TraversalIndex.Nodes.summaryFactsFor snapshot nativeChecks
+      (factAssociations[node.label]?.getD #[]) node.label inv
+    {
+      label := node.label
+      kind := node.kind
+      parent := node.parent
+      statementUses := snapshot.defaultGraphUses node.label `statement
+      proofUses := snapshot.defaultGraphUses node.label `proof
+      owner := node.owner
+      ownerDisplayName := node.owner.bind (fun o => (state.authors.get? o).map (·.displayName))
+      tags := node.tags
+      effort := node.effort
+      priority := node.priority
+      prUrl := node.prUrl
+      issueUrl := node.issueUrl
+      assessment := some (assessmentFor node.label)
+      summaryFacts
+    }
+  buildSummaryFromNodes nodes actionableStages state.groups.toArray (some completion) showDebugDiagnostics
+
 def buildSummary (snapshot : Realizations.Assessment.Snapshot)
     (assessmentFor : Name → Validation.NodeAssessment := snapshot.assessmentFor)
     (actionableStages : NameMap String := snapshot.actionableStageMap)
@@ -610,29 +610,18 @@ def buildSummary (snapshot : Realizations.Assessment.Snapshot)
       verso.blueprint.summary.debugDiagnostics.defValue
   let env ← getEnv
   let state := informalExt.getState env
-  let ctx := mkSummaryBuildContext state snapshot assessmentFor actionableStages
-  let summary := collectSummaryOverview ctx
-  let actionableItems := collectActionableItems ctx
-  let actionablePriorities := actionableItems.filter (·.downstreamUses > 0)
-  return {
-    summary with
-      completion := some completion
-      showDebugDiagnostics := showDebugDiagnostics
-      theoremLikeByParent := collectTheoremLikeByParent ctx
-      actionablePriorities := actionablePriorities
-      mostUsed := collectUsageItems ctx
-      groupHealth := collectGroupHealth ctx
-      coverageSplit := collectCoverageSplit ctx
-      heaviestPrerequisites := collectDependencyLoadItems ctx
-      noPrerequisites := collectIndexItems ctx fun label _ =>
-        (snapshot.defaultGraphUses label `statement).isEmpty &&
-          (snapshot.defaultGraphUses label `proof).isEmpty
-      noDependents := collectIndexItems ctx fun label _ =>
-        (ctx.usageMap.getD label {}).directUses == 0
-      proofDebtHotspots := collectProofDebtHotspots ctx
-      quickWins := actionableItems.filter priorityItemIsQuickWin
-      ownerRollups := collectOwnerRollups ctx
-      tagRollups := collectTagRollups ctx
-  }
+  return buildSummaryOfState state snapshot showDebugDiagnostics
+    (assessmentFor := assessmentFor) (actionableStages := actionableStages) (completion := completion)
 
 end Informal.Commands
+
+namespace Informal
+
+/-- Pure summary projection derived from this model's captured nodes, frontier actions,
+groups, and completion counts. -/
+def RenderModel.toSummary (model : RenderModel) (showDebugDiagnostics : Bool := false) :
+    Commands.Summary :=
+  Commands.buildSummaryFromNodes model.nodes model.frontier.actionableStageMap
+    model.groups model.completion showDebugDiagnostics
+
+end Informal

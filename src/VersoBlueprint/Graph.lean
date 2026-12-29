@@ -7,6 +7,7 @@ Author: Emilio J. Gallego Arias
 module
 
 public import VersoBlueprint.Data
+public import VersoBlueprint.Informal.Block.Model
 public import VersoBlueprint.Lib.HtmlId
 public import VersoBlueprint.Lib.PreviewKey
 public import VersoBlueprint.Relation
@@ -312,7 +313,8 @@ structure GraphData where
   variants : Array GraphRenderVariant := #[]
 deriving Repr, ToJson
 
-/-- Graph occurrence selection and options; project topology is stored once in RenderOverviews. -/
+/-- Graph occurrence selection and options; project topology is derived from
+`TraversalIndex.Nodes`, `groups`, and `frontier`. -/
 structure CachedGraphData where
   /-- Selected project labels: `none` selects the whole project, `some #[]` an empty graph. -/
   selection : Option (Array Name) := none
@@ -536,11 +538,11 @@ private def styledNodeVisual (kind : Data.NodeKind) (label : Name)
       tooltip? := some (String.intercalate " | " tooltipParts)
     }
 
-private def expandLabels (snapshot : Realizations.Assessment.Snapshot) (roots : Array Name) : Array Name :=
+private def expandLabelsWith (depsOf : Name → Array Name) (roots : Array Name) : Array Name :=
   Id.run <| do
     let mut queue : Array Name := uniqueInOrder roots
-    let mut enqueued : NameSet := queue.foldl (init := {}) fun acc label => acc.insert label
-    let mut seen : NameSet := {}
+    let mut enqueued : Std.HashSet Name := queue.foldl (init := {}) fun acc label => acc.insert label
+    let mut seen : Std.HashSet Name := {}
     let mut idx : Nat := 0
     while idx < queue.size do
       let label := queue[idx]!
@@ -548,8 +550,7 @@ private def expandLabels (snapshot : Realizations.Assessment.Snapshot) (roots : 
       if seen.contains label then
         continue
       seen := seen.insert label
-      for use in snapshot.defaultVisibleUses label do
-        let dep := use.reference.label
+      for dep in depsOf label do
         if !enqueued.contains dep then
           queue := queue.push dep
           enqueued := enqueued.insert dep
@@ -815,34 +816,83 @@ def NodeData.ofMetadata
     visual := styledNodeVisual visualKind label statementStatus proofStatus warnings assessment
   }
 
-private def capturedNodeData
-    (snapshot : Realizations.Assessment.Snapshot)
-    (assessmentFor : Name → Validation.NodeAssessment)
-    (actionableStages : NameMap String)
-    (resolveHref? : Name → Option String)
-    (resolveTitle? : Name → Option String)
-    (label : Name) : NodeData :=
-  match snapshot.registry.nodes.find? (·.label == label) with
-  | some node =>
-    let assessment := assessmentFor label
-    let title := nodeTitle resolveTitle? label node.title
-    NodeData.ofMetadata label title
-      (displayLabel := title)
-      (kind := some node.kind)
-      (parent := node.parent)
-      (href := resolveHref? label)
-      (previewKey := PreviewKey.ofString? (PreviewCache.statementKey label))
-      (statementUses := snapshot.defaultGraphUses label `statement)
-      (proofUses := snapshot.defaultGraphUses label `proof)
-      (assessment := some assessment)
-      (actionableStage := actionableStages.get? label)
-  | none =>
-    let readable := Data.Label.publicString label
-    NodeData.ofMetadata label (nodeTitle resolveTitle? label readable)
-      (displayLabel := readable)
-      (href := resolveHref? label)
-      (previewKey := PreviewKey.ofString? (PreviewCache.statementKey label))
-      (warnings := { unknownRef := true })
+/-- Minimal node projection needed to build a `GraphModel` in O(N) time, shared by
+snapshot-based (`Graph.buildModel`) and `RenderNode`-based (`Graph.ofRenderNodes`) callers. -/
+structure NodeInput where
+  label : Name
+  title : String
+  kind : Data.NodeKind
+  parent : Option Name := none
+  statementUses : Array Data.UseRef := #[]
+  proofUses : Array Data.UseRef := #[]
+  assessment : Option Validation.NodeAssessment := none
+
+/-- Build a semantic `GraphModel` from a keyed node lookup and dependency expansion in O(N) time. -/
+def buildModelFromNodes
+    (nodeFor? : Name → Option NodeInput)
+    (depsOf : Name → Array Name)
+    (roots : Array Name)
+    (resolveHref? : Name → Option String := fun _ => none)
+    (resolveTitle? : Name → Option String := fun _ => none)
+    (groupTitles : Array (Name × String) := #[])
+    (actionableStages : NameMap String := {}) : GraphModel :=
+  let expanded := expandLabelsWith depsOf roots
+  let nodes := expanded.map fun label =>
+    match nodeFor? label with
+    | some node =>
+      let title := nodeTitle resolveTitle? label node.title
+      NodeData.ofMetadata label title
+        (displayLabel := title)
+        (kind := some node.kind)
+        (parent := node.parent)
+        (href := resolveHref? label)
+        (previewKey := PreviewKey.ofString? (PreviewCache.statementKey label))
+        (statementUses := node.statementUses)
+        (proofUses := node.proofUses)
+        (assessment := node.assessment)
+        (actionableStage := actionableStages.get? label)
+    | none =>
+      let readable := Data.Label.publicString label
+      NodeData.ofMetadata label (nodeTitle resolveTitle? label readable)
+        (displayLabel := readable)
+        (href := resolveHref? label)
+        (previewKey := PreviewKey.ofString? (PreviewCache.statementKey label))
+        (warnings := { unknownRef := true })
+  {
+    nodes
+    groupMetadata := groupMetadataFromTitles groupTitles
+  }
+
+/-- Derive a semantic `GraphModel` from captured `RenderNode`s, frontier actionable stages,
+and declared group titles in O(N) time. -/
+def ofRenderNodes
+    (nodes : Array RenderNode)
+    (actionableStages : NameMap String := {})
+    (groupTitles : Array (Name × String) := #[])
+    (resolveHref? : Name → Option String := fun _ => none)
+    (resolveTitle? : Name → Option String := fun _ => none) : GraphModel :=
+  let byLabel : Std.HashMap Name RenderNode :=
+    nodes.foldl (init := {}) fun acc node => acc.insert node.label node
+  let roots := nodes.map (·.label)
+  let depsOf (label : Name) : Array Name :=
+    match byLabel[label]? with
+    | some node => (node.statementUses ++ node.proofUses).map (·.label)
+    | none => #[]
+  let nodeFor? (label : Name) : Option NodeInput :=
+    byLabel[label]?.map fun node => {
+      label := node.label
+      title := node.label.toString
+      kind := node.kind
+      parent := node.parent
+      statementUses := node.statementUses
+      proofUses := node.proofUses
+      assessment := node.assessment
+    }
+  buildModelFromNodes nodeFor? depsOf roots
+    (resolveHref? := resolveHref?)
+    (resolveTitle? := resolveTitle?)
+    (groupTitles := groupTitles)
+    (actionableStages := actionableStages)
 
 def buildModel
     (snapshot : Realizations.Assessment.Snapshot)
@@ -852,10 +902,25 @@ def buildModel
     (groupTitles : Array (Name × String) := #[])
     (assessmentFor : Name → Validation.NodeAssessment := snapshot.assessmentFor)
     (actionableStages : NameMap String := snapshot.actionableStageMap) : GraphModel :=
-  {
-    nodes := (expandLabels snapshot roots).map (capturedNodeData snapshot assessmentFor actionableStages resolveHref? resolveTitle?)
-    groupMetadata := groupMetadataFromTitles groupTitles
-  }
+  let registryByLabel : Std.HashMap Name Realizations.Node :=
+    snapshot.registry.nodes.foldl (init := {}) fun acc node => acc.insert node.label node
+  let depsOf (label : Name) : Array Name :=
+    (snapshot.defaultVisibleUses label).map (·.use.reference.label)
+  let nodeFor? (label : Name) : Option NodeInput :=
+    registryByLabel[label]?.map fun node => {
+      label := node.label
+      title := node.title
+      kind := node.kind
+      parent := node.parent
+      statementUses := snapshot.defaultGraphUses label `statement
+      proofUses := snapshot.defaultGraphUses label `proof
+      assessment := some (assessmentFor label)
+    }
+  buildModelFromNodes nodeFor? depsOf roots
+    (resolveHref? := resolveHref?)
+    (resolveTitle? := resolveTitle?)
+    (groupTitles := groupTitles)
+    (actionableStages := actionableStages)
 
 def escapeDotString (s : String) : String :=
   let s := s.replace "\\" "\\\\"

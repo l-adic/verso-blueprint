@@ -8,6 +8,7 @@ module
 
 public import Lean
 public import VersoManual
+public import VersoBlueprint.Informal.Block.Common
 public import VersoBlueprint.Informal.Block.Model
 public import VersoBlueprint.Math
 public import VersoBlueprint.Realizations.Snapshot
@@ -268,7 +269,7 @@ def node? (state : TraverseState) (label : Name) : Option Informal.RenderNode :=
 
 private def requiredAs [FromJson α] (state : TraverseState) (label : Name) : Except String α := do
   let some object := object? state label
-    | if (state.getDomainObject? `Informal.renderOverviews "graph").isNone then
+    | if (state.getDomainObject? `Informal.renderOverviews "frontier").isNone then
         throw s!"Missing rendering node '{label}'; initialize traversal with the document's RenderModel"
       else
         throw s!"Unknown Blueprint label '{label}' in the document's RenderModel"
@@ -339,6 +340,82 @@ def saveOccurrence (state : TraverseState) (occurrence : Informal.BlockOccurrenc
     saveObjectData state domainName occurrence.label.toString
       (object.data.setObjVal! "occurrence" (toJson (some occurrence)))
 
+private def hasCuratedProse (snapshot : Informal.Realizations.Assessment.Snapshot)
+    (node : Informal.Data.NodeInventory) (role : Name) : Bool :=
+  (node.defaultCuratedSource? role).any fun source =>
+    let key := source.selectedDocumentKey
+    (snapshot.registry.realization? (source.destination.keyFor role)).any fun realization =>
+      realization.documents.contains key &&
+        (snapshot.registry.document? key).any (fun document => !document.text.trimAscii.isEmpty)
+
+/-- Index fact-record native associations by informal label once for O(1) per-node lookup. -/
+def factRecordsByLabel (state : Informal.Environment.State) :
+    Std.HashMap Name (Array Informal.SourceData.NativeAssociation) :=
+  state.factRecords.foldl (init := {}) fun acc record =>
+    if record.nativeAssociations.isEmpty then acc
+    else acc.alter record.label fun prev => some ((prev.getD #[]) ++ record.nativeAssociations)
+
+/-- Compute per-node prose and native-declaration summary facts once during capture. -/
+def summaryFactsFor (snapshot : Informal.Realizations.Assessment.Snapshot)
+    (nativeChecks : Std.HashMap Informal.Realizations.ObjectKey
+      Informal.Validation.NativeLean.CheckedDeclaration)
+    (factAssociations : Array Informal.SourceData.NativeAssociation)
+    (label : Name) (inventory : Informal.Data.NodeInventory) : Informal.NodeSummaryFacts := Id.run do
+  let realizations := snapshot.nativeRealizationsFor label
+  let declarations := (realizations.flatMap (·.declarations)).foldl
+    (init := #[]) fun acc declaration =>
+      if acc.any (·.object == declaration.object) then acc else acc.push declaration
+  let checks := snapshot.nativeCheckContracts realizations
+  let incompleteDecls := declarations.filter fun declaration =>
+    checks.any fun check => check.object == declaration.object &&
+      check.required.any fun (key, _) => !(snapshot.registry.localResult key).complete
+  let missing (declaration : Informal.Realizations.Declaration) :=
+    declaration.sourceIssues.any (·.code == Informal.Realizations.DiagnosticCode.missingDeclaration)
+  let mut incompleteDetails : Array Informal.IncompleteDeclFact := #[]
+  for declaration in declarations do
+    if missing declaration then continue
+    let some checked := nativeChecks[declaration.object]? | continue
+    if !checked.status.isIncomplete || !checks.any (snapshot.acceptsNativeCheck · checked) then
+      continue
+    let declName := checked.declaration.native.toName
+    if !incompleteDetails.any (·.decl == declName) then
+      incompleteDetails := incompleteDetails.push {
+        decl := declName
+        isTheorem := checked.kind.any (·.isTheoremLike)
+        status := checked.status
+      }
+  let missingLeanDecls := (declarations.filter missing).map (·.object.native.toName)
+  let mut leanObjects : Array Name := #[]
+  for declaration in declarations do
+    let name := declaration.object.native.toName
+    if !leanObjects.contains name then
+      leanObjects := leanObjects.push name
+  let mut renderFailures : Array Informal.RenderFailureFact := #[]
+  for association in factAssociations do
+    let selected := realizations.any fun realization =>
+      association.context == realization.context &&
+        association.keyFor realization.key.role == realization.key &&
+        realization.declarations.any (fun declaration =>
+          declaration.object.native == association.reference.canonical.toString)
+    if !selected then continue
+    if let some failure := Informal.externalRenderFailure? association.reference then
+      if !renderFailures.any (·.canonical == failure.decl.canonical) then
+        renderFailures := renderFailures.push {
+          written := failure.decl.written
+          canonical := failure.decl.canonical
+          message := failure.message
+        }
+  return {
+    hasStatementProse := hasCuratedProse snapshot inventory `statement
+    hasProofProse := hasCuratedProse snapshot inventory `proof
+    leanDecls := declarations.size
+    incompleteDecls := incompleteDecls.size
+    leanObjects
+    incompleteDetails
+    missingLeanDecls
+    renderFailures
+  }
+
 /-- Project an optional completed capture into the node records used by rendering.
 Without a capture, checks are absent and adopted statement bodies stay hidden. -/
 def capture (state : Informal.Environment.State)
@@ -350,6 +427,7 @@ def capture (state : Informal.Environment.State)
       Informal.Validation.NativeLean.CheckedDeclaration :=
     (snapshot?.map (·.nativeChecks)).getD #[] |>.foldl
       (fun checks checked => checks.insert checked.declaration checked) {}
+  let factAssociations := if snapshot?.isSome then factRecordsByLabel state else {}
   state.inventory.toArray.map fun (label, node) =>
     let acceptedChecks := snapshot?.map fun snapshot =>
       (snapshot.nativeCheckContracts (snapshot.nativeRealizationsFor label)).foldl (init := {}) fun statuses contract =>
@@ -359,12 +437,16 @@ def capture (state : Informal.Environment.State)
             statuses.insert (contract.realization, contract.object) checked.status
           else statuses
         | none => statuses
+    let summaryFacts := match snapshot? with
+      | some snapshot => summaryFactsFor snapshot nativeChecks (factAssociations[label]?.getD #[]) label node
+      | none => {}
     Informal.RenderNode.ofNode label node (node.owner.bind state.authors.get?)
       (assessmentFor? label) acceptedChecks
       (verifiedDocstring := fun key => (snapshot?.bind (·.verifiedDocstringBlocks? key)).isSome)
       (usesOn := match snapshot? with
         | some snapshot => snapshot.defaultGraphUses label
         | none => node.usesOn)
+      (summaryFacts := summaryFacts)
 
 def install (state : TraverseState) (nodes : Array Informal.RenderNode) : TraverseState :=
   nodes.foldl saveNode state
@@ -490,8 +572,8 @@ def spec : StoreSpec := {
   name := `Informal.renderOverviews
   kind := .internalIndex
   key := "overview name"
-  value := "Typed captured graph or summary data"
-  summary := "Project overviews selected by the generator and reused by traversal and rendering."
+  value := "Typed captured groups, completion, frontier, and realization documents"
+  summary := "Project overview inputs captured alongside shared nodes; graphs and summaries derive from them on demand."
 }
 
 def required [FromJson α] (state : TraverseState) (name : Name) : Except String α := do

@@ -142,13 +142,15 @@ theorem omittedMixedSorry : True := by sorry
     let html ← renderManualBlocksHtmlWithState blocks extension_impls% state
     let files ← PreviewManifest.buildPreviewDataFiles extension_impls%
       (fun error => errors.modify (·.push error)) (PreviewManifest.PreparedPreviewState.prepare state)
+    let graph := model.graphModel
+    let summary := model.toSummary
     for (label, declaration, expectedCount) in #[
         (`«omitted:literate», `omittedLiterateSorry, 1),
         (`«omitted:mixed», `omittedMixedSorry, 2)] do
       let some data := TraversalIndex.Nodes.capturedData? state label
         | throw <| IO.userError s!"Missing rendering facts for {label}"
       let heading := CodeSummary.renderParts data { source := data.codeData } (fun _ => none)
-      let some graphNode := model.graph.nodes.find? (·.label == label)
+      let some graphNode := graph.nodes.find? (·.label == label)
         | throw <| IO.userError "Missing captured graph node"
       let some assessment := data.assessment
         | throw <| IO.userError "Captured node data has no realization assessment"
@@ -169,13 +171,13 @@ theorem omittedMixedSorry : True := by sorry
             headingMark.title.contains "Statement: complete" &&
             headingMark.title.contains "Proof: unfinished" &&
             frontierText.contains declaration.toString &&
-            model.summary.incompleteDetails.any (·.decl == declaration) &&
+            summary.incompleteDetails.any (·.decl == declaration) &&
             hasSubstr heading.codeEntry.render "bp_code_link_status_warning" &&
             hasSubstr html.render declaration.toString do
           throw <| IO.userError (s!"Captured native validation and summary disagree about omitted declaration {declaration}: " ++
             s!"assessment={repr assessment}; graph={repr graphNode.proofStatus}; heading={headingMark.title}; " ++
             s!"frontierMention={frontierText.contains declaration.toString}; " ++
-            s!"summaryMention={model.summary.incompleteDetails.any (·.decl == declaration)}; " ++
+            s!"summaryMention={summary.incompleteDetails.any (·.decl == declaration)}; " ++
             s!"headingWarning={hasSubstr heading.codeEntry.render "bp_code_link_status_warning"}; " ++
             s!"htmlHasDeclaration={hasSubstr html.render declaration.toString}")
       else
@@ -185,7 +187,7 @@ theorem omittedMixedSorry : True := by sorry
             headingMark.title.contains "Statement: complete" &&
             headingMark.title.contains "Proof: unfinished" &&
             frontierText.contains "omittedExternalComplete" && frontierText.contains declaration.toString &&
-            model.summary.incompleteDetails.any (·.decl == declaration) &&
+            summary.incompleteDetails.any (·.decl == declaration) &&
             hasSubstr heading.codeEntry.render "bp_code_link_status_warning" &&
             hasSubstr html.render declaration.toString do
           throw <| IO.userError "Captured incomplete code declaration was conflated with its complete external theorem"

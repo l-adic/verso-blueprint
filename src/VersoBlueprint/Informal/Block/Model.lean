@@ -358,6 +358,33 @@ structure AdoptedStatement where
   decl : Name
 deriving Repr, Inhabited, BEq, FromJson, ToJson
 
+/-- Captured per-node incomplete native declaration fact for lazy summary derivation. -/
+structure IncompleteDeclFact where
+  decl : Name
+  isTheorem : Bool := false
+  status : Data.ProvedStatus := .incomplete {}
+deriving Repr, Inhabited, BEq, FromJson, ToJson
+
+/-- Captured per-node external declaration render-failure fact for lazy summary diagnostics. -/
+structure RenderFailureFact where
+  written : Name
+  canonical : Name
+  message : String
+deriving Repr, Inhabited, BEq, FromJson, ToJson
+
+/-- Minimal per-node prose and native-declaration inventory captured once for lazy
+`Commands.Summary` derivation without storing a materialized `Summary` on `RenderModel`. -/
+structure NodeSummaryFacts where
+  hasStatementProse : Bool := false
+  hasProofProse : Bool := false
+  leanDecls : Nat := 0
+  incompleteDecls : Nat := 0
+  leanObjects : Array Name := #[]
+  incompleteDetails : Array IncompleteDeclFact := #[]
+  missingLeanDecls : Array Name := #[]
+  renderFailures : Array RenderFailureFact := #[]
+deriving Repr, Inhabited, BEq, FromJson, ToJson
+
 /--
 The shared node record used by capture, traversal, and manifest construction.
 Traversal supplies the canonical occurrence; semantic metadata is captured once.
@@ -379,6 +406,8 @@ structure RenderNode extends BlockMetadata where
   statementExternalChecks : ExternalDeclarationChecks := #[]
   proofExternalChecks : ExternalDeclarationChecks := #[]
   literateDeclarations : LiterateDeclarations := {}
+  /-- Per-node prose and native-declaration facts for lazy summary derivation. -/
+  summaryFacts : NodeSummaryFacts := {}
   initialCount : Nat := 0
   occurrence : Option BlockOccurrence := none
 deriving FromJson, ToJson
@@ -521,7 +550,8 @@ def RenderNode.ofNode (label : Data.Label) (node : Data.NodeInventory)
     (nativeChecks : Option (Std.HashMap (Realizations.RealizationKey × Realizations.ObjectKey) Data.ProvedStatus) :=
       none)
     (verifiedDocstring : Realizations.DocumentKey → Bool := fun _ => false)
-    (usesOn : Name → Array Data.UseRef := node.usesOn) : RenderNode :=
+    (usesOn : Name → Array Data.UseRef := node.usesOn)
+    (summaryFacts : NodeSummaryFacts := {}) : RenderNode :=
   let adoption := node.adoptedStatement?
   {
     label
@@ -537,6 +567,7 @@ def RenderNode.ofNode (label : Data.Label) (node : Data.NodeInventory)
     statementExternalChecks := (nativeChecks.map (externalChecksOn node `statement)).getD #[]
     proofExternalChecks := (nativeChecks.map (externalChecksOn node `proof)).getD #[]
     literateDeclarations := literateDeclarationsOf node nativeChecks
+    summaryFacts
     parent := node.parent
     statementUses := usesOn `statement
     proofUses := usesOn `proof

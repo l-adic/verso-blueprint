@@ -15,15 +15,17 @@ open Lean Elab Command Term
 
 run_cmd liftTermElabM do
   let model ← Informal.captureRenderModel
-  let entries := model.summary.definitionIndex ++ model.summary.theoremLikeIndex
+  let summary := model.toSummary
+  let graph := model.graphModel
+  let entries := summary.definitionIndex ++ summary.theoremLikeIndex
   unless entries.length == model.nodes.size &&
       model.nodes.all (fun node => entries.any (·.label == node.label)) do
     throwError "The summary indexes must contain each captured label exactly once"
-  let savedSummary := Lean.toJson model.summary
+  let savedSummary := Lean.toJson summary
   for fieldName in #["linkedPrs", "missingOwners", "missingEffort", "untaggedEntries"] do
     if (savedSummary.getObjVal? fieldName).isOk then
       throwError "The summary serialized a derived metadata section {fieldName}"
-  let node (label : Lean.Name) := model.graph.nodes.find? (·.label == label)
+  let node (label : Lean.Name) := graph.nodes.find? (·.label == label)
   let assessment (label : Lean.Name) := (model.nodes.find? (·.label == label)).bind (·.assessment)
   let some foundation := node (Lean.Name.mkSimple "def:triage.01") | throwError "Missing native foundation node"
   let some foundationAssessment := assessment (Lean.Name.mkSimple "def:triage.01") | throwError "Missing foundation assessment"
@@ -37,7 +39,6 @@ run_cmd liftTermElabM do
   let some proseAssessment := assessment (Lean.Name.mkSimple "def:triage.02") | throwError "Missing prose-only assessment"
   unless !proseAssessment.hasNative && proseOnly.actionableStage.isNone do
     throwError "A prose-only node should remain unassessed and non-actionable"
-  let summary := model.summary
   unless summary.actionablePriorities.any (·.label == (Lean.Name.mkSimple "def:triage.01")) &&
       !summary.actionablePriorities.any (·.label == (Lean.Name.mkSimple "thm:triage.main")) &&
       !summary.actionablePriorities.any (·.label == (Lean.Name.mkSimple "def:triage.02")) do
@@ -46,12 +47,12 @@ run_cmd liftTermElabM do
   let some leaf := node leafLabel | throwError "Missing actionable native leaf"
   unless summary.quickWins.any (·.label == leafLabel) do
     throwError "An actionable native leaf remains a quick win without downstream dependents"
-  let readyCount := model.graph.nodes.countP (·.actionableStage.isSome)
+  let readyCount := graph.nodes.countP (·.actionableStage.isSome)
   unless summary.coverageSplit.readyToFormalize == readyCount do
     throwError "Summary ready count must agree with the captured graph work queue"
   let some group := summary.groupHealth.find? (fun group => some group.parent == foundation.parent)
     | throwError "Missing actionable foundation group health"
-  let readyGroupCount := model.graph.nodes.countP fun node =>
+  let readyGroupCount := graph.nodes.countP fun node =>
     node.parent == some group.parent && node.actionableStage.isSome
   unless group.readyEntries == readyGroupCount &&
       (group.nextPriority?.map (fun item => (item.label, item.stage))) ==
@@ -66,7 +67,7 @@ run_cmd liftTermElabM do
     let checks : Array (String × Bool) := #[
       ("overview", hasSubstr out ">Overview</summary>"),
       ("dependency insights", hasSubstr out "Dependency insights"),
-      ("ready card", hasSummaryCardValue out "Ready now" (toString model.summary.coverageSplit.readyToFormalize)),
+      ("ready card", hasSummaryCardValue out "Ready now" (toString model.toSummary.coverageSplit.readyToFormalize)),
       ("priority card", hasSummaryCardValue out "Actionable priorities" "1"),
       ("statement-use card", hasSummaryCardValue out "Statement-used entries" "12"),
       ("proof-use card", hasSummaryCardValue out "Proof-used entries" "2"),

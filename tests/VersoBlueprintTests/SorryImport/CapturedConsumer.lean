@@ -24,7 +24,7 @@ open Verso.VersoBlueprintTests.SorryImport.Captured
     let some code := captured.toBlockData.codeData | return false
     let some capturedRef := code.displayExternalDecls[0]? | return false
     let some assessment := captured.assessment | return false
-    let some graphNode := model.graph.nodes.find? (·.label == label) | return false
+    let some graphNode := model.graphModel.nodes.find? (·.label == label) | return false
     let some (_, some status) := captured.statementExternalChecks.find? (·.1 == ref.canonical) | return false
     let expectedStatuses := Graph.statusesForAssessment assessment graphNode.actionableStage
     let stageMap := model.frontier.actionableStageMap
@@ -34,5 +34,5 @@ open Verso.VersoBlueprintTests.SorryImport.Captured
       assessment.hasBodyRequirement && !assessment.isLocallyComplete &&
       (graphNode.statementStatus, graphNode.proofStatus) == expectedStatuses &&
       graphNode.actionableStage == stageMap.get? label &&
-      model.summary.incompleteDetails.any (fun item =>
+      model.toSummary.incompleteDetails.any (fun item =>
         item.label == label && item.status == status)
