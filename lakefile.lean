@@ -278,6 +278,7 @@ lean_lib VersoBlueprintTests where
     `VersoBlueprintTests.BlueprintIsabelleRosetta,
     `VersoBlueprintTests.BlueprintSummaryLinks,
     `VersoBlueprintTests.BlueprintSummaryStatus,
+    `VersoBlueprintTests.BlueprintTagCounts,
     `VersoBlueprintTests.BlueprintTeXCleanup,
     `VersoBlueprintTests.BlueprintTexMacros,
     `VersoBlueprintTests.BlueprintExternalMarkup,

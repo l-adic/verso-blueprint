@@ -31,6 +31,8 @@ public import VersoBlueprint.Cite
 public import VersoBlueprint.Commands.Graph
 public import VersoBlueprint.GraphApi
 public import VersoBlueprint.Commands.Summary
+public import VersoBlueprint.Commands.TagCounts
+public import VersoBlueprint.Commands.TagCounts.Render
 public import VersoBlueprint.Commands.Bibliography
 public import VersoBlueprint.Informal.Block.Assets
 public import VersoBlueprint.Informal.Block.Config

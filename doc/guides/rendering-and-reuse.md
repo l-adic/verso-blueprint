@@ -317,6 +317,39 @@ Maintainer-oriented diagnostics such as external declaration render failures are
 available through an explicit summary debug option so they do not appear in the
 default end-user view.
 
+### Live Tag Counts in Prose (`blueprint_tag_counts` and `blueprint_tag_count`)
+
+Use `{blueprint_tag_counts}` inside any Manual chapter (such as an overview or
+roadmap page) to render a live progress table (`Tag`, `Open`, `Complete`,
+`Total`, `Ready`) directly from the assessed Blueprint snapshot at build time,
+eliminating hand-written count tables:
+
+```lean
+{blueprint_tag_counts (tags := "count-1-steps, count-2-passes") (exclude_tags := "refuted") (title := "Open obligations") (show_open := true)}
+```
+
+- `tags` (optional): comma-separated tag list rendered in author order (zero-count
+  tags stay visible); when omitted, all non-excluded tags appear in sorted order.
+- `exclude_tags` (optional): comma-separated tags whose matching nodes are
+  excluded from the counts (for example, isolated test fixtures).
+- `title` (optional): heading rendered above the table.
+- `show_open` (optional, default `false`): add an `Open entries` column linking
+  directly to each incomplete node for that tag.
+
+For a single live count inside a paragraph or custom table cell, use the inline
+`{blueprint_tag_count}` role with an empty `[]` body:
+
+```lean
+There are {blueprint_tag_count "count-1-steps" (exclude_tags := "refuted")}[] open
+out of {blueprint_tag_count "count-1-steps" (metric := "total") (exclude_tags := "refuted")}[]
+total entries ({blueprint_tag_count "count-1-steps" (metric := "ready") (exclude_tags := "refuted")}[] ready).
+```
+
+Supported `metric` values are `"open"` (default), `"complete"`, `"total"`, and
+`"ready"`. Both directives store only their display options at elaboration time
+and compute counts at HTML and TeX render time using the same completion and
+readiness rules as `vbp query stats` and `vbp query work-queue --include-prose`.
+
 ## Reusing Blueprint Nodes and Previews
 
 Blueprint has one reusable preview data model. Manual pages can graft from the

@@ -12,5 +12,6 @@ module
 -- `Informal.PreviewManifest.PreparedRendererState`, and `Informal.buildSite`.
 
 public import VersoManual
+public import VersoBlueprint.Commands.TagCounts.Render
 public import VersoBlueprint.RenderModel.Data
 public import VersoBlueprint.PreviewManifest
