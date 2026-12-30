@@ -816,10 +816,9 @@ def NodeData.ofMetadata
     visual := styledNodeVisual visualKind label statementStatus proofStatus warnings assessment
   }
 
-/-- Minimal node projection needed to build a `GraphModel` in O(N) time, shared by
+/-- Minimal node projection needed to build a `GraphModel`, shared by
 snapshot-based (`Graph.buildModel`) and `RenderNode`-based (`Graph.ofRenderNodes`) callers. -/
 structure NodeInput where
-  label : Name
   title : String
   kind : Data.NodeKind
   parent : Option Name := none
@@ -827,7 +826,7 @@ structure NodeInput where
   proofUses : Array Data.UseRef := #[]
   assessment : Option Validation.NodeAssessment := none
 
-/-- Build a semantic `GraphModel` from a keyed node lookup and dependency expansion in O(N) time. -/
+/-- Build a semantic `GraphModel` from a keyed node lookup and dependency expansion. -/
 def buildModelFromNodes
     (nodeFor? : Name → Option NodeInput)
     (depsOf : Name → Array Name)
@@ -864,7 +863,7 @@ def buildModelFromNodes
   }
 
 /-- Derive a semantic `GraphModel` from captured `RenderNode`s, frontier actionable stages,
-and declared group titles in O(N) time. -/
+and declared group titles using hashed label lookup. -/
 def ofRenderNodes
     (nodes : Array RenderNode)
     (actionableStages : NameMap String := {})
@@ -880,7 +879,6 @@ def ofRenderNodes
     | none => #[]
   let nodeFor? (label : Name) : Option NodeInput :=
     byLabel[label]?.map fun node => {
-      label := node.label
       title := node.label.toString
       kind := node.kind
       parent := node.parent
@@ -908,7 +906,6 @@ def buildModel
     (snapshot.defaultVisibleUses label).map (·.use.reference.label)
   let nodeFor? (label : Name) : Option NodeInput :=
     registryByLabel[label]?.map fun node => {
-      label := node.label
       title := node.title
       kind := node.kind
       parent := node.parent

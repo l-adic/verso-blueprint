@@ -555,18 +555,9 @@ def buildSummaryFromNodes (nodes : Array RenderNode)
 (`TraversalIndex.Nodes`, `frontier`, `groups`, and optional `completion`). -/
 def buildSummaryFromState (state : Verso.Genre.Manual.TraverseState)
     (showDebugDiagnostics : Bool := false) : Except String Summary := do
-  let frontier : Frontier.Snapshot ← TraversalIndex.RenderOverviews.required state `frontier
-  let groups : Array (Name × String) ← TraversalIndex.RenderOverviews.required state `groups
+  let (nodes, frontier, groups) ← TraversalIndex.RenderOverviews.projectInputs state
   let completion : Option Realizations.Assessment.Completion.Progress ←
-    if (state.getDomainObject? TraversalIndex.RenderOverviews.spec.name "completion").isNone then
-      pure none
-    else
-      TraversalIndex.RenderOverviews.required state `completion
-  let mut nodes : Array RenderNode := #[]
-  for decoded in TraversalIndex.Nodes.allEntries state do
-    match decoded with
-    | .error err => throw s!"Malformed rendering node '{err.canonicalName}': {err.message}"
-    | .ok stored => nodes := nodes.push stored.data
+    TraversalIndex.RenderOverviews.optional state `completion
   return buildSummaryFromNodes nodes frontier.actionableStageMap groups completion showDebugDiagnostics
 
 def buildSummaryOfState (state : Environment.State) (snapshot : Realizations.Assessment.Snapshot)
@@ -574,29 +565,7 @@ def buildSummaryOfState (state : Environment.State) (snapshot : Realizations.Ass
     (assessmentFor : Name → Validation.NodeAssessment := snapshot.assessmentFor)
     (actionableStages : NameMap String := snapshot.actionableStageMap)
     (completion : Realizations.Assessment.Completion.Progress := snapshot.completionIndex.progress) : Summary :=
-  let nativeChecks : Std.HashMap Realizations.ObjectKey Validation.NativeLean.CheckedDeclaration :=
-    snapshot.nativeChecks.foldl (fun checks checked => checks.insert checked.declaration checked) {}
-  let factAssociations := TraversalIndex.Nodes.factRecordsByLabel state
-  let nodes : Array RenderNode := snapshot.registry.nodes.map fun node =>
-    let inv := (state.inventory.get? node.label).getD {}
-    let summaryFacts := TraversalIndex.Nodes.summaryFactsFor snapshot nativeChecks
-      (factAssociations[node.label]?.getD #[]) node.label inv
-    {
-      label := node.label
-      kind := node.kind
-      parent := node.parent
-      statementUses := snapshot.defaultGraphUses node.label `statement
-      proofUses := snapshot.defaultGraphUses node.label `proof
-      owner := node.owner
-      ownerDisplayName := node.owner.bind (fun o => (state.authors.get? o).map (·.displayName))
-      tags := node.tags
-      effort := node.effort
-      priority := node.priority
-      prUrl := node.prUrl
-      issueUrl := node.issueUrl
-      assessment := some (assessmentFor node.label)
-      summaryFacts
-    }
+  let nodes := TraversalIndex.Nodes.captureSnapshot state snapshot assessmentFor
   buildSummaryFromNodes nodes actionableStages state.groups.toArray (some completion) showDebugDiagnostics
 
 def buildSummary (snapshot : Realizations.Assessment.Snapshot)

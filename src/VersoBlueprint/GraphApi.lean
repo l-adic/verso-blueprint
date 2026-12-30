@@ -76,13 +76,7 @@ private def finalModel
 /-- Derive the captured project `GraphModel` from `TraversalIndex.Nodes`, `groups`,
 and `frontier`, diagnosing uninitialized or malformed capture stores. -/
 def projectModel (state : TraverseState) : Except String Informal.Graph.GraphModel := do
-  let frontier : Frontier.Snapshot ← Informal.TraversalIndex.RenderOverviews.required state `frontier
-  let groups : Array (Name × String) ← Informal.TraversalIndex.RenderOverviews.required state `groups
-  let mut nodes : Array RenderNode := #[]
-  for decoded in Informal.TraversalIndex.Nodes.allEntries state do
-    match decoded with
-    | .error err => throw s!"Malformed rendering node '{err.canonicalName}': {err.message}"
-    | .ok stored => nodes := nodes.push stored.data
+  let (nodes, frontier, groups) ← Informal.TraversalIndex.RenderOverviews.projectInputs state
   return Informal.Graph.ofRenderNodes nodes frontier.actionableStageMap groups
 
 /-- Resolve a graph selection against the captured project model, diagnosing an

@@ -500,6 +500,7 @@ listed under Data Model and Status Semantics in the [roadmap](ROADMAP.md).
 | Numbering, hrefs, anchors, preview keys, and placement folding policy | Traversal for each HTML layout | In-memory `TraverseState` and `TraversalIndex` domains in the checked `HtmlDocument`. Emission projects the fields needed by site readers into the manifest and pages. | page rendering, preview manifest, browser triggers |
 | Statement/proof preview source blocks | Directive registration identifies authored prose. Traversal selects the occurrence. | `TraversalIndex.TraversalPreviews` stores the selected `PreviewCache.Entry` with its optional `bodySource` from `BlockOccurrence`. | manifest/cache emission, same-document manual grafts |
 | Summary metadata | Captured nodes own PR links, owners, effort and tags. The definition and theorem-like indexes select labels and supply declaration links. | The renderer reads metadata once per selected entry in label order and derives counts from the resulting rows. | Linked PRs, Missing owner, Missing effort and Untagged |
+| Per-node summary facts | Capture (`TraversalIndex.Nodes.summaryFactsFor`) from `Realizations.Assessment.Snapshot` and `Environment.State.factRecords` | In-memory `RenderNode.summaryFacts` (`NodeSummaryFacts`) on `TraversalIndex.Nodes`, never exported to `xref.json` or the public manifest. Counts (`leanDecls`, `incompleteDecls`) track distinct declaration objects (`ObjectKey` identity), while display lists (`leanObjects`, `incompleteDetails`, `renderFailures`) deduplicate by declaration name and sort incomplete details by declaration name. `Commands.Summary` derives project summaries lazily from `Nodes` and `RenderOverviews`. | `Commands.buildSummaryFromNodes`, `Commands.buildSummaryFromState`, `RenderModel.toSummary` |
 | Public graph data | Elaboration plus completed traversal | derived on demand via `Informal.Graph.ofRenderNodes` from `TraversalIndex.Nodes`, `groups`, and `frontier` plus occurrence label selection/options in `TraversalIndex.Graphs`, then finalized once through `Informal.GraphApi.finishData` into private-constructor `GraphData`, after the artifact index has resolved each node's default preview | graph command rendering, browser runtime, custom graph consumers |
 | Lean code preview fragments | Traversal | `TraversalIndex.LeanCodePreviews` | Lean links, manifest/cache emission |
 | Project TeX macros | `RenderModel.projectTexPrelude` | `PreviewManifest.File.texPrelude` for detached consumers. Static pages and Slides inline the prelude so math renders without a manifest fetch. | KaTeX in pages, previews and Slides |
@@ -525,6 +526,11 @@ listed under Data Model and Status Semantics in the [roadmap](ROADMAP.md).
 
 Intentional projections, each kept for the reason given:
 
+- `RenderNode.summaryFacts` (`NodeSummaryFacts`) is an in-memory capture
+  projection stored on `TraversalIndex.Nodes` (never exported to `xref.json` or
+  the public manifest) so lazy summary rendering during traversal does not need
+  a live `Realizations.Assessment.Snapshot` or Lean environment while avoiding
+  storing a pre-materialized `Summary` in `RenderModel` or `RenderOverviews`.
 - Ordinary chips on a prepared Manual page share one `script.bp-relation-table`
   per group, derived from traversal membership and resolved preview keys. Each
   chip carries its own current index. Blocks inside custom wrappers carry a
@@ -1361,7 +1367,7 @@ the main stores in prose.
 
 | Index | Role | Functional map | Value description |
 | --- | --- | --- | --- |
-| `Nodes` | semantic domain | informal label -> `RenderNode` plus node anchor ids | Captured node semantics, external declarations, and literate declaration facts, enriched by traversal with numbering and occurrence presentation settings; canonical links follow the selected facet body. |
+| `Nodes` | semantic domain | informal label -> `RenderNode` plus node anchor ids | Captured node semantics, external declarations, literate declaration facts, and in-memory per-node summary facts (`RenderNode.summaryFacts` / `NodeSummaryFacts` for lazy summary derivation), enriched by traversal with numbering and occurrence presentation settings; canonical links follow the selected facet body. |
 | `RenderOverviews` | internal index | overview name -> captured groups, completion, frontier, or realization documents | Project overview inputs captured alongside shared nodes; graph and summary blocks derive their views on demand or supply custom models. |
 | `OpenWork` | internal index | informal label -> `Array RealizationDisplay.OpenItem` | The worded open requests that concern a node, grouped once from the captured frontier. Not saved in `xref.json`. |
 | `CardLinks` | internal index | informal label -> `Array RealizationDisplay.LinkItem` | The worded links between realizations that a node's card shows. Not saved in `xref.json`. |
@@ -1383,7 +1389,7 @@ reasons:
 
 | Index | Main writers | Main readers | Normalization rule |
 | --- | --- | --- | --- |
-| `Nodes` | Rendering-model initialization and informal block traversal | `TraversalIndex.Nodes.capturedData?`, `TraversalIndex.Nodes.entries`, node rendering, graph finalization, relation-panel construction, and preview-manifest construction | Capture node semantics once, then add canonical occurrence data and anchors to the same record. Bulk readers use `Nodes.allEntries` for the captured project or `Nodes.entries` for document occurrences. |
+| `Nodes` | Rendering-model initialization and informal block traversal | `TraversalIndex.Nodes.capturedData?`, `TraversalIndex.Nodes.decodeAll`, `TraversalIndex.Nodes.entries`, node rendering, graph finalization, summary derivation, relation-panel construction, and preview-manifest construction | Capture node semantics and in-memory `RenderNode.summaryFacts` (`NodeSummaryFacts`, where counts use `ObjectKey` identity and display lists deduplicate declaration names) once, then add canonical occurrence data and anchors to the same record. Bulk readers use `Nodes.decodeAll` / `Nodes.allEntries` for the captured project or `Nodes.entries` for document occurrences; `summaryFacts` is never exported to `xref.json`. |
 | `RenderOverviews` | Rendering-model initialization | Graph, summary, and manifest blocks | Capture project groups, completion, frontier, and realization documents once; graphs and summaries derive lazily from `Nodes` plus `RenderOverviews`, while occurrences keep their own display options and may explicitly select custom data. |
 | `OpenWork` | Rendering-model initialization | Statement and proof cards, grafted cards, heading popups, and the summary's remainder | Group `Completion.foldOutstandingM` by the nodes each request concerns. The frontier owns the requests; this index only spares each card a scan of the project. |
 | `CardLinks` | Rendering-model initialization | Statement and proof cards, and grafted cards | `RealizationDisplay.Index` names each relation once per semantic endpoint node, including unstated policies. `OpenWork` and `CardLinks` share that lazy projection before selecting their rows. |

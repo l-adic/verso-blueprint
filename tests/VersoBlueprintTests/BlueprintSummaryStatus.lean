@@ -6,6 +6,7 @@ Author: Emilio J. Gallego Arias
 
 import VersoBlueprint.Commands.Summary.Collect
 import VersoBlueprint.Commands.Summary.Html
+import VersoBlueprint.GraphApi
 import VersoBlueprint.RenderModel
 import VersoBlueprintTests.BlueprintRealizationCapture
 
@@ -26,6 +27,12 @@ theorem mixedProof : True := True.intro
 
 @[blueprint "summary.mixedBodies"]
 def mixedImplementation : Nat := by sorry
+
+@[blueprint "summary.reverseIncomplete"]
+theorem zReverseIncomplete : True := by sorry
+
+@[blueprint "summary.reverseIncomplete"]
+theorem aReverseIncomplete : True := by sorry
 
 open Verso Genre Manual in
 #docs (Manual) bodylessWithMarkupProof "External Markdown proof coverage" :=
@@ -364,5 +371,36 @@ run_cmd liftTermElabM do
       s!"Summary coverage must track the effective default statement (pending: {pending})"
   finally
     setEnv original
+
+-- Direct snapshot summary, `RenderModel.toSummary`, and `buildSummaryFromState` must agree
+-- exactly, sort per-node `incompleteDetails` deterministically by declaration name even
+-- when incomplete declarations are attached in reverse alphabetical order, and share the
+-- same malformed-node decode error with `GraphApi.projectModel`.
+run_cmd liftTermElabM do
+  let snapshot ← obtain (← Assessment.run)
+  let model ← RenderModel.ofSnapshot snapshot
+  let directSummary ← liftM (m := CoreM) (Commands.buildSummary snapshot)
+  let modelSummary := model.toSummary
+  let initState := model.install (Verso.Genre.Manual.TraverseState.initialize {})
+  let stateSummary ← obtain (Commands.buildSummaryFromState initState)
+  ensure (toJson directSummary == toJson modelSummary)
+    "Commands.buildSummary and RenderModel.toSummary must agree exactly"
+  ensure (toJson stateSummary == toJson modelSummary)
+    "Commands.buildSummaryFromState and RenderModel.toSummary must agree exactly"
+  let reverseLabel := Name.mkSimple "summary.reverseIncomplete"
+  let reverseDecls :=
+    modelSummary.incompleteDetails.filter (·.label == reverseLabel) |>.map (·.decl)
+  ensure (reverseDecls == [``aReverseIncomplete, ``zReverseIncomplete])
+    s!"Per-node incompleteDetails must be sorted deterministically by declaration name, got {reverseDecls}"
+  let badState := initState.saveDomainObjectData TraversalIndex.Nodes.domainName
+    "summary.corrupt" (Json.str "not-a-render-node")
+  let graphErr := match GraphApi.projectModel badState with
+    | .error err => err
+    | .ok _ => ""
+  let summaryErr := match Commands.buildSummaryFromState badState with
+    | .error err => err
+    | .ok _ => ""
+  ensure (graphErr.startsWith "Malformed rendering node 'summary.corrupt':" && graphErr == summaryErr)
+    s!"GraphApi.projectModel and Commands.buildSummaryFromState must share malformed-node decode errors (graph={graphErr}, summary={summaryErr})"
 
 end Verso.VersoBlueprintTests.BlueprintSummaryStatus
