@@ -543,12 +543,11 @@ private def formalizationWork (site : ManifestIndex) (index : FrontierIndex) :
     FormalizationWork :=
   let data := site.file.frontier
   -- Both explicit goals and policy deliveries can request Lean targets.
+  let includedNode (node : Name) :=
+    (site.nodesByLabel[node]?).any (fun row => (site.nodeMetadata? row).isSome)
   let included (target : RealizationKey) :=
-    target.format == `lean && (site.nodesByLabel[target.node]?).any (fun row => (site.nodeMetadata? row).isSome)
-  let readyTargets := data.actions.filterMap fun row => do
-    let .createTarget target := row.action | none
-    guard (included target)
-    return target
+    target.format == `lean && includedNode target.node
+  let readyTargets := data.readyLeanCreationTargets includedNode
   -- An unwitnessed goal is still a candidate when its policy gates
   -- creation before citation checks run. Only an action grants readiness.
   let goals := data.proofTargets.filterMap fun goal => do
@@ -559,6 +558,61 @@ private def formalizationWork (site : ManifestIndex) (index : FrontierIndex) :
     if included target then some target else none
   let targets := canonical (readyTargets ++ cited ++ goals)
   { targets := groupBy (targets.map fun target => (target.node, target)), ready := .ofArray readyTargets }
+
+structure WorkQueueOptions where
+  includeProse : Bool := false
+  tags : Array String := #[]
+  excludeTags : Array String := #[]
+
+def WorkQueueOptions.matchesNode (opts : WorkQueueOptions) (node : NodeOccurrenceMetadata) : Bool :=
+  opts.tags.all (fun tag => node.tags.contains tag) &&
+  !opts.excludeTags.any (fun tag => node.tags.contains tag)
+
+def workQueueJson (site : ManifestIndex) (opts : WorkQueueOptions := {}) : Json := Id.run do
+  let manifest := site.file
+  let stageMap := manifest.frontier.actionableStageMap
+  let readyProseByNode : Std.HashMap Name (Array RealizationKey) :=
+    if opts.includeProse then
+      let includedNode (node : Name) :=
+        (site.nodesByLabel[node]?).any (fun row => (site.nodeMetadata? row).isSome)
+      let targets := manifest.frontier.readyLeanCreationTargets includedNode
+      groupBy (targets.map fun target => (target.node, target))
+    else
+      {}
+  let mut entries : Array Json := #[]
+  for row in manifest.nodes do
+    let some resolved := site.resolveNode? row | continue
+    unless opts.matchesNode resolved.node do continue
+    let readyTargets := readyProseByNode[row.label]?.getD #[]
+    match workQueueAssessment? stageMap row with
+    | some (assessment, nextStep) =>
+      let (statementStatus, proofStatus) :=
+        Informal.Graph.statusesForAssessment assessment (some nextStep)
+      let readyTargetFields :=
+        if opts.includeProse && !readyTargets.isEmpty then
+          [("readyTargets", Json.arr (readyTargets.map compactRealizationRef))]
+        else []
+      entries := entries.push <| Json.mkObj <| compactNodeSummaryFields site resolved ++ [
+        ("queueKind", Json.str "native"),
+        ("nextStep", Json.str nextStep),
+        ("statementStatus", Json.str statementStatus.toText),
+        ("proofStatus", Json.str proofStatus.toText)
+      ] ++ readyTargetFields
+    | none =>
+      if opts.includeProse && !readyTargets.isEmpty then
+        let statusFields := match row.assessment with
+          | some assessment =>
+            let (statementStatus, proofStatus) :=
+              Informal.Graph.statusesForAssessment assessment none
+            [("statementStatus", Json.str statementStatus.toText),
+             ("proofStatus", Json.str proofStatus.toText)]
+          | none => []
+        entries := entries.push <| Json.mkObj <| compactNodeSummaryFields site resolved ++ [
+          ("queueKind", Json.str "prose"),
+          ("nextStep", Json.str "create-target"),
+          ("readyTargets", Json.arr (readyTargets.map compactRealizationRef))
+        ] ++ statusFields
+  return responseJson [("entries", Json.arr entries)]
 
 def siteCensus (index : ManifestIndex) : SiteCensus := Id.run do
   let manifest := index.file

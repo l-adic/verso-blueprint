@@ -47,6 +47,15 @@ def stagesForActions (actions : Array ActionRow) : NameMap String := Id.run do
 def Work.actionableStageMap (snapshot : Work) : NameMap String :=
   stagesForActions snapshot.actions
 
+/-- Ready Lean formalization creation targets in canonical order.
+Shared by site census, `prose-backlog`, and `work-queue --include-prose`. -/
+def Work.readyLeanCreationTargets (snapshot : Work)
+    (includeNode : Name → Bool := fun _ => true) : Array RealizationKey :=
+  canonical <| snapshot.actions.filterMap fun row => do
+    let .createTarget target := row.action | none
+    guard (target.format == `lean && includeNode target.node)
+    return target
+
 /-- Join actions to pending ordinary declaration rows and their exact anchors,
 including off-site rows. The registry has already evaluated prerequisite closure
 when assigning each status. -/

@@ -143,6 +143,20 @@ List queries (`labels`, `work-queue`, `prose-backlog`, `metadata`, `search` and
 `[node, origin, format, role]` target tuples. As with `diagnostics`, pass
 `--full` for the full node summary, `RealizationKey`, citations and selections.
 
+`vbp query stats` includes `byTag` (total nodes per tag) alongside
+`incompleteByTag` (nodes with `completionState == "incomplete"` per tag,
+matching `vbp query labels --completion incomplete --tag <tag>`). Both maps
+deduplicate tags per node and omit zero-count keys.
+
+`vbp query work-queue` accepts `[--include-prose]`, repeatable `--tag <tag>`,
+and repeatable `--exclude-tag <tag>`. By default it lists native-actionable
+nodes (`queueKind: "native"`). Passing `--include-prose` merges ready-prose
+formalization targets (`queueKind: "prose"`, `nextStep: "create-target"`,
+`readyTargets`) using the same readiness predicate as
+`prose-backlog --ready-only`, without duplicating nodes that already have a
+native action. `--tag` and `--exclude-tag` filter both native and prose entries
+uniformly.
+
 `title` and `href` describe the ordinary link to a node throughout these lists,
 `node`, `node-compact` and the `frontier` target. Search matches this title.
 `key` and `facet`, when present, describe the primary preview resource. For

@@ -99,19 +99,27 @@ private def nodeStatusJson (manifest : ManifestFile) (row : NodeRow)
     ("validation", validation),
     ("sourceDeclarationSnapshots", Json.arr declarations)]
 
-private def statsJson (index : ManifestIndex) : Json :=
+private def statsJson (index : ManifestIndex) : Json := Id.run do
   let manifest := index.file
-  let entries := index.nodeMetadata
   let census := siteCensus index
-  let byKind := entries.foldl (fun counts entry => incrementCount counts (kindString entry.kind)) {}
-  let byOwner := entries.foldl
-    (fun counts entry => entry.ownerDisplayName.map (incrementCount counts ·) |>.getD counts)
-    {}
-  let byTag := entries.foldl
-    (fun counts entry => entry.tags.foldl incrementCount counts)
-    {}
-  responseJson [
-    ("statements", Json.num entries.size),
+  let mut statements : Nat := 0
+  let mut byKind : Std.HashMap String Nat := {}
+  let mut byOwner : Std.HashMap String Nat := {}
+  let mut byTag : Std.HashMap String Nat := {}
+  let mut incompleteByTag : Std.HashMap String Nat := {}
+  for row in manifest.nodes do
+    let some entry := index.nodeMetadata? row | continue
+    statements := statements + 1
+    byKind := incrementCount byKind (kindString entry.kind)
+    if let some owner := entry.ownerDisplayName then
+      byOwner := incrementCount byOwner owner
+    let isIncomplete := completionState row == "incomplete"
+    for tag in entry.tags.toList.eraseDups do
+      byTag := incrementCount byTag tag
+      if isIncomplete then
+        incompleteByTag := incrementCount incompleteByTag tag
+  return responseJson [
+    ("statements", Json.num statements),
     ("capturedNodeCount", Json.num census.capturedNodeCount),
     ("uncapturedNodeCount", Json.num census.uncapturedNodeCount),
     ("actionableCount", Json.num census.actionableCount),
@@ -127,7 +135,8 @@ private def statsJson (index : ManifestIndex) : Json :=
     ("completion", toJson manifest.completion),
     ("byKind", countsJson byKind),
     ("byOwner", countsJson byOwner),
-    ("byTag", countsJson byTag)
+    ("byTag", countsJson byTag),
+    ("incompleteByTag", countsJson incompleteByTag)
   ]
 
 /-- Typed failure when a node-scoped query addresses a label absent from the manifest. -/
@@ -244,6 +253,24 @@ private def outstandingResponse (manifest : ManifestFile) (offset limit : Nat) :
     ("completion", toJson counts), ("outstandingCount", toJson total),
     ("offset", toJson offset), ("nextOffset", if !entries.isEmpty && total.any (next < ·) then toJson next else Json.null),
     ("outstanding", Json.arr entries)]
+
+private partial def parseWorkQueueOptions :
+    List String → WorkQueueOptions → Except String WorkQueueOptions
+  | [], opts => .ok opts
+  | "--include-prose" :: rest, opts =>
+      if opts.includeProse then
+        .error "duplicate --include-prose option"
+      else
+        parseWorkQueueOptions rest { opts with includeProse := true }
+  | "--tag" :: raw :: rest, opts => do
+      let tag ← parseFilterValue "--tag" raw
+      parseWorkQueueOptions rest { opts with tags := opts.tags.push tag }
+  | "--tag" :: [], _ => .error "missing value after --tag"
+  | "--exclude-tag" :: raw :: rest, opts => do
+      let tag ← parseFilterValue "--exclude-tag" raw
+      parseWorkQueueOptions rest { opts with excludeTags := opts.excludeTags.push tag }
+  | "--exclude-tag" :: [], _ => .error "missing value after --exclude-tag"
+  | arg :: _, _ => .error s!"unknown work-queue option '{arg}'"
 
 private partial def parseProseBacklogOptions :
     List String → ProseBacklogOptions → Except String ProseBacklogOptions
@@ -458,17 +485,12 @@ private def querySelectors : List QuerySelector := [
     responseJson [("owners", stringArrayJson index.ownerValues)],
   QuerySelector.noArg "tags" fun index =>
     responseJson [("tags", stringArrayJson index.tagValues)],
-  QuerySelector.noArg "work-queue" fun index =>
-    let stageMap := index.file.frontier.actionableStageMap
-    let entries := index.file.nodes.filterMap fun row => do
-      let (assessment, nextStep) ← workQueueAssessment? stageMap row
-      let resolved ← index.resolveNode? row
-      let (statementStatus, proofStatus) := Informal.Graph.statusesForAssessment assessment (some nextStep)
-      return Json.mkObj <| compactNodeSummaryFields index resolved ++ [
-        ("nextStep", Json.str nextStep),
-        ("statementStatus", Json.str statementStatus.toText),
-        ("proofStatus", Json.str proofStatus.toText)]
-    responseJson [("entries", Json.arr entries)],
+  QuerySelector.custom "work-queue"
+    "work-queue [--include-prose] [--tag <tag>] [--exclude-tag <tag>]"
+    ["--tag", "--exclude-tag"]
+    fun args => do
+      let opts ← parseWorkQueueOptions args {}
+      return .ofManifest fun index => .ok (workQueueJson index opts),
   QuerySelector.custom "prose-backlog"
     "prose-backlog [--ready-only] [--full]"
     []
