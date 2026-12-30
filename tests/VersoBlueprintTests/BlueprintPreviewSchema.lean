@@ -577,13 +577,29 @@ private def withProject (state : Verso.Genre.Manual.TraverseState) (model : Info
       (PreparedPreviewState.prepare incoherentState)
   IO.FS.withTempDir fun dir => do
     let path := dir / "test-manifest.json"
-    let readFixture (manifest : File) : IO File := do
-      IO.FS.writeFile path (← IO.ofExcept manifest.encode).compress
+    let readStored (json : Json) : IO File := do
+      IO.FS.writeFile path json.compress
       readFile path
-    let loaded ← readFixture capturedManifest
+    let readFixture (manifest : File) : IO File := do
+      readStored (← IO.ofExcept manifest.encode)
+    let encoded ← IO.ofExcept capturedManifest.encode
+    let loaded ← readStored encoded
     unless (loaded.index.nodesByLabel.get? `custom_assessed).any (fun row =>
         (loaded.realizationIndex.node row.label).realizations.any (·.key == realization)) do
       throw <| IO.userError "Round-tripped manifest lost the node's captured realization"
+    -- Edit the persisted rows after encoding so the writer cannot reject them first.
+    let storedFrontier ← IO.ofExcept (encoded.getObjVal? "frontier")
+    let rows ← IO.ofExcept (storedFrontier.getObjValAs? (Array Json) "requirements")
+    let #[statementRow, proofRow] := rows
+      | throw <| IO.userError "Expected the statement and proof requirement rows"
+    let readWithProof (row : Json) :=
+      let updated := storedFrontier.setObjVal! "requirements" (.arr #[statementRow, row])
+      readStored (encoded.setObjVal! "frontier" updated)
+    let statementKey ← IO.ofExcept (statementRow.getObjVal? "key")
+    expectManifestError "duplicate frontier requirement" do
+      discard <| readWithProof (proofRow.setObjVal! "key" statementKey)
+    expectManifestError s!"invalid frontier requirement index {rows.size}" do
+      discard <| readWithProof (proofRow.setObjVal! "prerequisites" (toJson #[rows.size]))
     let proseAxiom := { capturedManifest with nodes := capturedManifest.nodes.map fun row =>
       if row.label == `custom_prose then { row with assessment := some { axiomLike := true } } else row }
     expectManifestError "prose-only node custom_prose cannot set axiomLike" do
