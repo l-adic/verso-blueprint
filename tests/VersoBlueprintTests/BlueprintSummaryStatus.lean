@@ -402,5 +402,21 @@ run_cmd liftTermElabM do
     | .ok _ => ""
   ensure (graphErr.startsWith "Malformed rendering node 'summary.corrupt':" && graphErr == summaryErr)
     s!"GraphApi.projectModel and Commands.buildSummaryFromState must share malformed-node decode errors (graph={graphErr}, summary={summaryErr})"
+  -- Default `RenderModel` (`completion := none`, stored as JSON `null`) and populated
+  -- `completion := some default` must both round-trip cleanly through `RenderModel.install`
+  -- and agree with `RenderModel.toSummary`.
+  for completion? in ([none, some default] : List (Option Realizations.Assessment.Completion.Progress)) do
+    let defaultModel : RenderModel := { completion := completion? }
+    let defaultState := defaultModel.install (Verso.Genre.Manual.TraverseState.initialize {})
+    let derived ← obtain (Commands.buildSummaryFromState defaultState)
+    let _ ← obtain (GraphApi.projectModel defaultState)
+    ensure (toJson derived == toJson defaultModel.toSummary && derived.completion == completion?)
+      s!"buildSummaryFromState must match RenderModel.toSummary for completion.isSome={completion?.isSome}"
+  let badCompletionState := TraversalIndex.RenderOverviews.saveData initState `completion (Json.str "invalid")
+  let badCompletionErr := match Commands.buildSummaryFromState badCompletionState with
+    | .error err => err
+    | .ok _ => ""
+  ensure (badCompletionErr.startsWith "Malformed captured Blueprint completion:")
+    s!"Malformed completion payload must report decode error, got: {badCompletionErr}"
 
 end Verso.VersoBlueprintTests.BlueprintSummaryStatus

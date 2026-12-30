@@ -626,13 +626,6 @@ def required [FromJson α] (state : TraverseState) (name : Name) : Except String
     | throw s!"Missing captured Blueprint {name}; initialize traversal with the document's RenderModel"
   fromJson? object.data |>.mapError (fun error => s!"Malformed captured Blueprint {name}: {error}")
 
-def optional [FromJson α] (state : TraverseState) (name : Name) : Except String (Option α) :=
-  match state.getDomainObject? spec.name name.toString with
-  | none => pure none
-  | some object =>
-    (fromJson? object.data).map some
-      |>.mapError (fun error => s!"Malformed captured Blueprint {name}: {error}")
-
 /-- Read the captured project inputs (`nodes`, `frontier`, `groups`) shared by lazy
 project-wide projections (`GraphApi.projectModel` and `Commands.buildSummaryFromState`). -/
 def projectInputs (state : TraverseState) :

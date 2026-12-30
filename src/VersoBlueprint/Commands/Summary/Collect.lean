@@ -552,12 +552,12 @@ def buildSummaryFromNodes (nodes : Array RenderNode)
   }
 
 /-- Lazily derive a `Summary` from completed or initialized `TraverseState` stores
-(`TraversalIndex.Nodes`, `frontier`, `groups`, and optional `completion`). -/
+(`TraversalIndex.Nodes`, `frontier`, `groups`, and `completion`). -/
 def buildSummaryFromState (state : Verso.Genre.Manual.TraverseState)
     (showDebugDiagnostics : Bool := false) : Except String Summary := do
   let (nodes, frontier, groups) ← TraversalIndex.RenderOverviews.projectInputs state
   let completion : Option Realizations.Assessment.Completion.Progress ←
-    TraversalIndex.RenderOverviews.optional state `completion
+    TraversalIndex.RenderOverviews.required state `completion
   return buildSummaryFromNodes nodes frontier.actionableStageMap groups completion showDebugDiagnostics
 
 def buildSummaryOfState (state : Environment.State) (snapshot : Realizations.Assessment.Snapshot)
