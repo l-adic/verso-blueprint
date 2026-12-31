@@ -7,6 +7,7 @@ Author: Emilio J. Gallego Arias
 import Verso
 import VersoManual
 import VersoBlueprint
+import VersoBlueprintTests.Blueprint.Support
 
 namespace Verso.VersoBlueprintTests.BlueprintMathLint
 
@@ -174,5 +175,76 @@ private def localNodeAvailable : IO Bool := do
       texPrelude := invalidPrelude
     }
     pure <| !nodeAvailable || (first.isSome && first == second)
+
+-- Checking and formatting the same source give separate results. A rejected formula still gives
+-- HTML, as in the browser. A prelude that sets a style applies to every formula, also if the
+-- style shows only in inline or only in display mode.
+/-- info: true -/
+#guard_msgs in
+#eval
+  show IO Bool from do
+    unless ← localNodeAvailable do
+      return !(← Informal.MathLint.available)
+    let good : Informal.MathLint.Payload := {
+      mode := .display
+      source := r#"\foo + 1"#
+      texPrelude := r#"\newcommand{\foo}{\mathsf{Foo}}"#
+    }
+    let bad : Informal.MathLint.Payload := { mode := .inline, source := r#"\undefinedmacro"# }
+    let render (payload : Informal.MathLint.Payload) : IO String :=
+      return (← Informal.MathLint.render? payload).getD ""
+    let goodHtml ← render good
+    let badHtml ← render bad
+    let visible (html : String) := html.splitOn "class=\"katex-html\"" |>.getLast!
+    let keepsStyle (mode : Informal.MathLint.Mode) (style : String) : IO Bool := do
+      let source := r#"\frac{1}{2}"#
+      let styled := visible (← render { mode, source, texPrelude := style })
+      pure <| styled == visible (← render { mode, source := style ++ source }) &&
+        styled != visible (← render { mode, source })
+    pure <|
+      goodHtml.contains "class=\"katex-display\"" && (visible goodHtml).contains ">Foo<" &&
+      !goodHtml.contains "newcommand" && badHtml.contains "color:#cc0000" &&
+      (← keepsStyle .inline r#"\displaystyle"#) && (← keepsStyle .display r#"\textstyle"#) &&
+      (← Informal.MathLint.lint? good).isNone && (← Informal.MathLint.lint? bad).isSome
+
+#docs (Manual) prerenderedSiteDoc "Formatted formulas" :=
+:::::::
+# The $`p`-adic numbers
+%%%
+file := "adic"
+%%%
+
+The ring $`\mathbb{Z}_p` is compact.
+
+# Norms
+%%%
+file := "norms"
+%%%
+
+The next chapter.
+:::::::
+
+-- Verso reads titles as text for the Previous and Next buttons, so only the formula in the
+-- paragraph is formatted during generation.
+#eval show Lean.Elab.Term.TermElabM Unit from do
+  unless ← localNodeAvailable do return
+  let model := { ← Informal.captureRenderModel with prerenderMath := true }
+  IO.FS.withTempDir fun output => do
+    let config : RenderConfig := {
+      features := {}
+      destination := output
+      emitHtmlMulti := .immediately }
+    let (messages, code) ← IO.FS.withIsolatedStreams <|
+      Informal.buildSite { model } prerenderedSiteDoc.toPart [] extension_impls% (config := config)
+    unless code == 0 do
+      throwError "Site generation failed: {messages}"
+    let page (name : String) := IO.FS.readFile (output / "html-multi" / name / "index.html")
+    let chapter ← page "adic"
+    let next ← page "norms"
+    unless Blueprint.Support.countSubstr chapter "data-bp-math-rendered=\"1\"" == 1 &&
+        chapter.contains "<code class=\"bp_math inline\">p</code>" do
+      throwError "Expected one formatted formula and an unformatted title: {chapter}"
+    unless next.contains "title=\"1. The p-adic numbers\"" do
+      throwError "Expected a readable title on the Previous button: {next}"
 
 end Verso.VersoBlueprintTests.BlueprintMathLint

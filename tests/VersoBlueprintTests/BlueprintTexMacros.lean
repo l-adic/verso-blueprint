@@ -247,6 +247,16 @@ assert.ok(math.every(attrs => attrs['data-bp-tex-prelude-id'] === 'default'));
 assert.ok(math.every(attrs => attrs['data-bp-tex-prelude'] === undefined));
 const panel = math[1];
 
+// A formula formatted during generation looks the same as in the browser, and its MathML annotation
+// does not repeat the project's macros. The external panel is left to the page script.
+const formatted = renderFormula(katex, '\\chapterconflict', fixture.projectMacros, false, 'htmlAndMathml')
+  .replace(/(<annotation[^>]*>)[^<]*/, '$1\\chapterconflict');
+assert.ok(fixture.prerenderedHtml.includes(
+  '<code class="bp_math inline" data-bp-tex-prelude-id="default" data-bp-math-rendered="1">' +
+    formatted + '</code>'), fixture.prerenderedHtml);
+assert.equal(fixture.prerenderedHtml.split('data-bp-math-rendered').length, 2);
+assert.equal(fixture.prerenderedHtml.split('>\\chapterconflict</code>').length, 2);
+
 class Element {
   constructor(attrs, textContent) {
     this.attrs = { ...attrs };
@@ -334,6 +344,8 @@ checkRawMathInput(root => renderBlueprintMath(root, {
   let rowHtml ← renderLabel "widget_row"
   let markdownHtml ← renderLabel "widget_markdown"
   let (chapterHtml, state) ← renderManualDocHtmlStringAndState extension_impls% chapterA (model := model)
+  let (prerenderedHtml, _) ← renderManualDocHtmlStringAndState extension_impls% chapterA
+    (model := { model with prerenderMath := true })
   let previewFiles ← PreviewManifest.buildPreviewDataFiles extension_impls%
     (fun msg => throw <| IO.userError msg) (PreviewManifest.PreparedPreviewState.prepare state)
   unless Math.projectPreludeChunks? state == some model.projectTexPreludeChunks &&
@@ -348,6 +360,7 @@ checkRawMathInput(root => renderBlueprintMath(root, {
     (some (Json.mkObj [
       ("imageHtml", toJson imageHtml), ("rowHtml", toJson rowHtml),
       ("markdownHtml", toJson markdownHtml), ("chapterHtml", toJson chapterHtml),
+      ("prerenderedHtml", toJson prerenderedHtml),
       ("rawHtml", toJson (Lean.Html.raw "<em>raw widget markup</em>").render),
       ("projectMacros", toJson previewFiles.manifest.texPrelude),
       ("tableJs", toJson tableJs),

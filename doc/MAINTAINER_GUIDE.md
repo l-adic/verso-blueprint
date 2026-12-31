@@ -139,12 +139,13 @@ scripts/lean-low-priority .lake/build/bin/blueprint-contribution-bench assemble 
 
 After editing browser TypeScript/JS modules, `scripts/react-host-entry.mjs`,
 `scripts/graphviz-entry.mjs`, `scripts/math-entry.mjs`,
-`scripts/widget-host-entry.mjs`, `scripts/widget-runtime.mjs`, or updating
-`lean_vir`, rebuild and verify the committed bundles
+`static-web/katex-lint.mjs`, `scripts/widget-host-entry.mjs`,
+`scripts/widget-runtime.mjs`, or updating `lean_vir`, rebuild and verify the committed bundles
 (`src/VersoBlueprint/Commands/blueprint-react-host.mjs`,
 `src/VersoBlueprint/Commands/blueprint-graphviz-bundle.mjs`,
 `src/VersoBlueprint/Commands/blueprint-graphviz-bundle.LICENSES.txt`,
-`static-web/math.js`, `src/VersoBlueprint/blueprint-widget-host.mjs`):
+`static-web/math.js`, `static-web/katex-worker.mjs`,
+`src/VersoBlueprint/blueprint-widget-host.mjs`):
 
 ```bash
 npm ci
@@ -202,7 +203,7 @@ Slide tests should wait for `window.VersoBlueprint.slides.hydrate`.
 
 ### Embedded Text Inputs and Browser Assets
 
-Embedded CSS/JS/MJS assets and the private `katex-lint.mjs` Node worker are
+Embedded CSS/JS/MJS assets and the private `katex-worker.mjs` Node worker are
 loaded via `include_str`. Root `lakefile.lean` and standalone fixtures declare
 these files as Lake inputs and attach them to their owning libraries via
 `needs`. Harnessed generation relies on those Lake dependency edges and must

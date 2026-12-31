@@ -35,6 +35,7 @@ public import VersoBlueprint.Informal.RealizationDocuments.Store
 public import VersoBlueprint.GraphApi
 public import VersoBlueprint.Commands.Graph.Data
 import VersoBlueprint.Commands.GraphvizBundle
+import VersoBlueprint.MathLint
 public import VersoBlueprint.Git
 public import VersoBlueprint.Html
 public import VersoBlueprint.HtmlDocument
@@ -3194,6 +3195,14 @@ private def runWithOptions (parsed : Except String α) (run : α → IO UInt32) 
     IO.eprintln message
     return 2
 
+/-- Run a build, and warn if `node` could not format its formulas. -/
+private def warnIfMathStaysInBrowser (model : RenderModel) (build : IO UInt32) : IO UInt32 := do
+  let exitCode ← build
+  if model.prerenderMath then
+    unless ← MathLint.available do
+      IO.eprintln "warning: `verso.blueprint.math.prerender` needs a working `node` on `PATH`; formulas are left to the browser"
+  return exitCode
+
 /-- Generate a document using a typed `BlueprintCapture` provided by `#blueprint_build`. -/
 def blueprintMain (capture : BlueprintCapture)
     (text : Part Manual)
@@ -3203,8 +3212,9 @@ def blueprintMain (capture : BlueprintCapture)
     (extraSteps : List BlueprintExtraStep := [])
     (pdfOptions : PdfOptions := {}) : IO UInt32 :=
   runWithOptions (parseRenderConfigOptions config options) fun cfg =>
-    blueprintMainCore text (capture.model.withExtensions extensionImpls) (withBuildMetadataAssets cfg)
-      extraSteps pdfOptions none capture.model.projectTexPreludeChunks
+    warnIfMathStaysInBrowser capture.model <|
+      blueprintMainCore text (capture.model.withExtensions extensionImpls) (withBuildMetadataAssets cfg)
+        extraSteps pdfOptions none capture.model.projectTexPreludeChunks
 
 private structure PreviewOptions where
   config : RenderConfig
@@ -3268,9 +3278,10 @@ def _root_.Informal.buildSite
           return 1
     let extensionImpls := model.withExtensions extensionImpls
     let cfg := withBlueprintAssets parsed.config
-    if let some select := parsed.dump? then
-      return ← dumpPreviewDataJson select text extensionImpls cfg parsed.externalMarkup
-    blueprintMainCore text extensionImpls cfg extraSteps parsed.pdf
-      (some parsed.externalMarkup) model.projectTexPreludeChunks
+    warnIfMathStaysInBrowser model do
+      if let some select := parsed.dump? then
+        return ← dumpPreviewDataJson select text extensionImpls cfg parsed.externalMarkup
+      blueprintMainCore text extensionImpls cfg extraSteps parsed.pdf
+        (some parsed.externalMarkup) model.projectTexPreludeChunks
 
 end Informal.PreviewManifest

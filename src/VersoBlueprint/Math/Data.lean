@@ -11,6 +11,7 @@ public import VersoManual
 public import VersoBlueprint.Lib.ExtensionDecode
 public import VersoBlueprint.Macros.Data
 public import VersoBlueprint.TeX
+import VersoBlueprint.MathLint
 
 public section
 
@@ -64,6 +65,7 @@ private def mathHtmlAssets (prelude : String) : HtmlAssets :=
 
 private def projectPreludeKey : Name := `Informal.Math.projectPrelude
 private def hasProjectPreludeKey : Name := `Informal.Math.hasProjectPrelude
+private def prerenderKey : Name := `Informal.Math.prerender
 
 /-- Install the project's math assets and ordered prelude in the traversal state. -/
 def installProjectPrelude (state : TraverseState) (chunks : Array String) : TraverseState :=
@@ -76,6 +78,13 @@ def installProjectPrelude (state : TraverseState) (chunks : Array String) : Trav
 math outside the site that owns the prelude. -/
 def withProjectPreludeFlag (state : TraverseState) (hasPrelude : Bool) : TraverseState :=
   state.set hasProjectPreludeKey hasPrelude (by unfold hasProjectPreludeKey; grind)
+
+/-- Format formulas when their HTML is generated, instead of in the browser. -/
+def withPrerender (state : TraverseState) (prerender : Bool) : TraverseState :=
+  state.set prerenderKey prerender (by unfold prerenderKey; grind)
+
+private def prerenders (state : TraverseState) : Bool :=
+  ((state.get? (α := Bool) prerenderKey).bind Except.toOption).getD false
 
 def projectPreludeChunks? (state : TraverseState) : Option (Array String) :=
   (state.get? projectPreludeKey).bind Except.toOption
@@ -90,10 +99,28 @@ private def mathToTeX (mode : MathMode) (source : String) : Verso.Output.TeX :=
     if isDisplayMathSource source then .raw s!"\n{source.trimAscii.toString}\n"
     else .raw s!"\\[{source}\\]"
 
-private def mathToHtml (mode : MathMode) (source : String) (preludeKey : Option String) : Output.Html :=
+/-- The element that `static-web/math.js` formats. With `rendered?`, it already contains the
+formatted formula and the script's mark, so the script leaves it alone. -/
+private def mathToHtml (mode : MathMode) (source : String) (preludeKey : Option String)
+    (rendered? : Option String := none) : Output.Html :=
   let attrs := #[("class", mathClasses mode)] ++
     (preludeKey.map ("data-bp-tex-prelude-id", ·)).toArray
-  .element "code" attrs (.text source)
+  match rendered? with
+  | some html => .element "code" (attrs.push ("data-bp-math-rendered", "1")) (Lean.Html.raw html)
+  | none => .element "code" attrs (.text source)
+
+/-- Format a formula with the project's prelude, or return `none` to leave it to the browser.
+A formula outside every block belongs to a title. Verso also reads the HTML of titles as text, for
+the Previous and Next buttons, so those formulas are left to the browser. -/
+private def prerender? (state : TraverseState) (context : TraverseContext) (mode : MathMode)
+    (source : String) (hasPrelude : Bool) : IO (Option String) := do
+  unless prerenders state && !context.blockContext.isEmpty do return none
+  let some texPrelude := if hasPrelude then projectPrelude? state else some ""
+    | return none
+  let mode := match mode with
+    | .inline => MathLint.Mode.inline
+    | .display => MathLint.Mode.display
+  MathLint.render? { mode, source, texPrelude }
 
 inline_extension Inline.bpMath (data : BpMathData) where
   data := toJson data
@@ -116,7 +143,8 @@ inline_extension Inline.bpMath (data : BpMathData) where
       let hasPrelude : Bool := match (state.get? (α := Bool) hasProjectPreludeKey).bind Except.toOption with
         | some hasPrelude => hasPrelude
         | none => (projectPrelude? state).any (! ·.trimAscii.isEmpty)
-      pure (mathToHtml math.mode math.source (if hasPrelude then some "default" else none))
+      let rendered? ← prerender? state (← HtmlT.context) math.mode math.source hasPrelude
+      pure (mathToHtml math.mode math.source (if hasPrelude then some "default" else none) rendered?)
 
 /-- The shared Manual extension node for Blueprint math. -/
 def bpMathInline (data : BpMathData) : Verso.Doc.Inline Verso.Genre.Manual :=

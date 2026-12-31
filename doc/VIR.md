@@ -61,12 +61,16 @@ including the empty string, wins over a loaded manifest. Only a client with
 neither source uses the enclosing page's macro table. Named page macros
 stay local to that page.
 
+With `verso.blueprint.math.prerender`, the Node worker `static-web/katex-worker.mjs`,
+bundled from `static-web/katex-lint.mjs`, calls the same renderer while the site is
+generated. The page marks those formulas as rendered, so its script leaves them alone.
+
 Detached consumers should load the source manifest or supply its `texPrelude`
 directly. The HTML cache no longer carries project macros. Slides uses the
 manifest to seed the deck's inline table, so offline rendering still works.
 
 After editing the shared renderer, run `npm run build:react-host` for the
-browser host and standalone `static-web/math.js` script, and
+browser host, the standalone `static-web/math.js` script and the Node worker, and
 `npm run build:widget-host` for the editor. Static pages still render math
 without starting VIR or downloading React.
 

@@ -228,7 +228,7 @@ set_option verso.blueprint.foldProofBlocks true
 set_option verso.blueprint.foldCodeBlocks false
 ```
 
-Current options (all 24 registered `verso.blueprint.*` options; string-valued
+Current options (all 25 registered `verso.blueprint.*` options; string-valued
 options must be quoted in `set_option`):
 
 - `verso.blueprint.project` (`String`, default `""`)
@@ -289,6 +289,15 @@ prefixes with document-order block counts.
     runtime are embedded in imported Lean artifacts, and linting is silently
     skipped if Node cannot start or the worker protocol fails
   - set this option to `false` to disable elaboration-time math linting
+- `verso.blueprint.math.prerender` (`Bool`, default `false`)
+  - formats formulas with KaTeX when the site is generated, so that a page shows
+    them without waiting for the browser to format them
+  - applies to the whole site: add
+    ``⟨`weak.verso.blueprint.math.prerender, true⟩`` to the site library's
+    `leanOptions`
+  - some formulas, such as those in titles, are still formatted in the browser
+  - uses a local `node` executable from `PATH`; if Node cannot start, the build
+    prints a warning and formulas are left to the browser
 - `verso.blueprint.externalCode.strictResolve` (`Bool`, default `false`)
   - upgrades unresolved or ambiguous external Lean names from warnings to errors
 - `verso.blueprint.externalCode.sourceLinkTemplate` (`String`, default `""`,

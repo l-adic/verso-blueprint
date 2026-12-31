@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { renderFormula } from "../src/VersoBlueprint/Commands/preview-runtime-hydration.mjs";
 
 function sanitizeMessage(message) {
   return String(message ?? "")
@@ -156,6 +157,50 @@ function lintPayload(payload, katex, preludeCache = null) {
   }
 }
 
+// The macros that a prelude defines. Returns null if the prelude does more than
+// define macros, or if KaTeX rejects it.
+function loadMacros(prelude, katex) {
+  const macros = {};
+  const sample = "\\frac{a}{b}";
+  const html = (input, displayMode, macros) =>
+    katex.renderToString(input, { output: "html", displayMode, macros });
+  // Some style commands show only inline and some only in display mode.
+  const definesOnlyMacros = (displayMode) =>
+    html(`${prelude}\n${sample}`, displayMode, {}) ===
+    html(sample, displayMode, { ...macros });
+  try {
+    katex.renderToString(prelude, { macros, globalGroup: true });
+    return definesOnlyMacros(false) && definesOnlyMacros(true) ? macros : null;
+  } catch {
+    return null;
+  }
+}
+
+// KaTeX copies its input into the MathML annotation of each formula, and into the
+// error text of a formula that it cannot parse. Passing the macros separately
+// keeps the prelude out of both.
+function createFormulaRenderer(prelude, katex) {
+  const macros = loadMacros(prelude, katex);
+  const [renderer, texPrelude] = macros
+    ? [
+        {
+          renderToString: (input, options) =>
+            katex.renderToString(input, { ...options, macros: { ...macros } }),
+        },
+        "",
+      ]
+    : [katex, prelude];
+  return ({ mode, source }) => {
+    try {
+      const displayMode = mode === "display";
+      const html = renderFormula(renderer, source, texPrelude, displayMode, "htmlAndMathml");
+      return { ...renderSuccess(), html };
+    } catch (error) {
+      return renderError(error, source);
+    }
+  };
+}
+
 async function runWorker() {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const iterator = lines[Symbol.asyncIterator]();
@@ -169,10 +214,20 @@ async function runWorker() {
 
   process.stdout.write(`${JSON.stringify({ ready: true })}\n`);
   const preludeCache = new Map();
+  let renderSource = null;
   while (true) {
     const request = await iterator.next();
     if (request.done) return true;
-    const result = lintPayload(readPayload(request.value), katex, preludeCache);
+    const payload = readPayload(request.value);
+    let result;
+    if (typeof payload?.renderPrelude === "string") {
+      renderSource = createFormulaRenderer(payload.renderPrelude.trim(), katex);
+      result = renderSuccess();
+    } else if (payload?.render) {
+      result = renderSource?.(payload.render);
+    } else {
+      result = lintPayload(payload, katex, preludeCache);
+    }
     if (!result) {
       lines.close();
       return false;

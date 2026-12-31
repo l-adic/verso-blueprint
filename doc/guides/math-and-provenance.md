@@ -40,6 +40,13 @@ Blueprint also supports best-effort KaTeX linting during elaboration. KaTeX is
 the renderer used by the generated HTML, so this helps catch math problems
 before the final site render.
 
+By default the browser formats the formulas after a page has loaded. On a page
+with many formulas this takes noticeable time on every visit. To format them
+when the site is generated, add
+``⟨`weak.verso.blueprint.math.prerender, true⟩`` to the site library's
+`leanOptions`. The formulas look the same, and pages become larger. Some
+formulas, such as those in titles, are still formatted in the browser.
+
 Blueprint nodes can also store raw external markup through `tex` and `md`
 code blocks:
 

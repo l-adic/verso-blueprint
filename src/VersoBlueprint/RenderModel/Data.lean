@@ -36,6 +36,8 @@ structure RenderModel where
   docstringBlocks : Realizations.Capture.RenderDocstrings := {}
   externalDeclSnippets : Informal.DeclSnippet.RenderExternalDeclSnippets := {}
   projectTexPreludeChunks : Array String := #[]
+  /-- Format formulas when the site is generated (`verso.blueprint.math.prerender`). -/
+  prerenderMath : Bool := false
 deriving Inhabited, FromJson, ToJson
 
 def RenderModel.projectTexPrelude (model : RenderModel) : String :=
@@ -49,6 +51,7 @@ def RenderModel.resolveStatementBlocks? (model : RenderModel) (ref : StatementBl
 def RenderModel.install (model : RenderModel) (state : TraverseState) : TraverseState :=
   let state := TraversalIndex.installRenderSources state model.nodes model.docstringBlocks
     model.projectTexPreludeChunks model.externalDeclSnippets
+  let state := Informal.Math.withPrerender state model.prerenderMath
   let state := TraversalIndex.RenderOverviews.saveData state `graph model.graph
   let state := TraversalIndex.RenderOverviews.saveData state `summary model.summary
   let state := TraversalIndex.RenderOverviews.saveData state `completion model.summary.completion

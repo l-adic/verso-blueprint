@@ -35,7 +35,7 @@ class TestBlueprintHarnessUtils(unittest.TestCase):
         package_root = Path(__file__).resolve().parents[2]
         source_root = package_root / "src" / "VersoBlueprint"
         math_js = (package_root / "static-web" / "math.js").resolve()
-        math_lint_worker_js = (package_root / "static-web" / "katex-lint.mjs").resolve()
+        math_lint_worker_js = (package_root / "static-web" / "katex-worker.mjs").resolve()
         assets = _embedded_text_assets(source_root)
         missing = {asset for asset in assets if not asset.is_file()}
         uncovered = {
@@ -67,7 +67,7 @@ class TestBlueprintHarnessUtils(unittest.TestCase):
             normalized,
         )
         self.assertIn(
-            'input_file mathLintWorkerJs where path := "static-web/katex-lint.mjs" text := true',
+            'input_file mathLintWorkerJs where path := "static-web/katex-worker.mjs" text := true',
             normalized,
         )
         library = normalized.split("lean_lib VersoBlueprint where", 1)[1].split(

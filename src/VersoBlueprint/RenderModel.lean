@@ -83,7 +83,8 @@ def RenderModel.ofSnapshot (snapshot : Realizations.Assessment.Snapshot) :
     realizationDocuments
     docstringBlocks := snapshot.renderDocstringBlocks
     externalDeclSnippets
-    projectTexPreludeChunks }
+    projectTexPreludeChunks
+    prerenderMath := MathLint.prerenderEnabled projectOpts }
 
 /-- Capture the project's typed `RenderModel` through the single configured
 realization projection (`Realizations.Assessment.elabRender`). -/

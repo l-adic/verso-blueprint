@@ -29,7 +29,7 @@ input_file blueprintMathJs where
   text := true
 
 input_file mathLintWorkerJs where
-  path := "static-web/katex-lint.mjs"
+  path := "static-web/katex-worker.mjs"
   text := true
 
 -- Current source/config for the three-way example, never a foreign artifact.

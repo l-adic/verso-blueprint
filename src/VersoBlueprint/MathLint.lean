@@ -18,12 +18,17 @@ register_option verso.blueprint.math.lint : Bool := {
   descr := "if true, run best-effort KaTeX validation for blueprint math via local node during elaboration; silently skip when node is unavailable"
 }
 
+register_option verso.blueprint.math.prerender : Bool := {
+  defValue := false
+  descr := "if true, format blueprint math with KaTeX via local node when the site is generated, instead of in the browser; formulas are left to the browser when node is unavailable"
+}
+
 namespace Informal.MathLint
 
 inductive Mode
   | inline
   | display
-deriving BEq, Repr
+deriving BEq, Hashable, Repr
 
 instance : ToJson Mode where
   toJson
@@ -84,6 +89,8 @@ private structure RawResult where
   sourcePosition : Option Nat := none
   sourceLength : Option Nat := none
   inPrelude : Bool := false
+  /-- The formatted formula, for `render?`. -/
+  html : Option String := none
 deriving FromJson
 
 private structure WorkerInit where
@@ -101,7 +108,7 @@ Keeping both the worker and Verso's public embedded KaTeX source in imported Lea
 the elaborator independent of package source and `.olean` filesystem locations.
 -/
 private def katexLintWorkerSource : String :=
-  include_str "../../static-web/katex-lint.mjs"
+  include_str "../../static-web/katex-worker.mjs"
 
 private abbrev WorkerChild := IO.Process.Child {
   stdin := .piped
@@ -120,6 +127,13 @@ deriving Inhabited
 
 private initialize workerStatusRef : IO.Ref WorkerStatus ← IO.mkRef .notStarted
 private initialize lintCacheRef : IO.Ref (Std.HashMap String (Option Failure)) ← IO.mkRef {}
+
+/-- The formatted formulas for the prelude that the worker holds. -/
+private structure RenderCache where
+  texPrelude : String
+  html : Std.HashMap (Mode × String) (Option String) := {}
+
+private initialize renderCacheRef : IO.Ref (Option RenderCache) ← IO.mkRef none
 private initialize lintRequestMutexRef : IO.Ref (Option Std.BaseMutex) ← IO.mkRef none
 
 /--
@@ -145,6 +159,9 @@ private def withLintRequestMutex (action : IO α) : IO α := do
 
 def enabled (opts : Options) : Bool :=
   opts.get verso.blueprint.math.lint.name verso.blueprint.math.lint.defValue
+
+def prerenderEnabled (opts : Options) : Bool :=
+  verso.blueprint.math.prerender.get opts
 
 private def mkSpan? (start? length? : Option Nat) : Option Span := do
   let start ← start?
@@ -287,6 +304,12 @@ private def requestWithState
     stopWorker worker
     pure (.unavailable, none)
 
+/-- Sends one request to the worker. The caller holds the request mutex. -/
+private def request? (requestJson : String) : IO (Option RawResult) := do
+  let (status, report?) ← requestWithState (← workerStatusRef.get) requestJson
+  workerStatusRef.set status
+  pure report?
+
 /--
 Runs the persistent Node+KaTeX checker synchronously and memoizes by payload.
 Returning `none` means either "no error" or "linting unavailable"; callers treat both as non-fatal.
@@ -296,13 +319,38 @@ def lint? (payload : Payload) : IO (Option Failure) := do
   withLintRequestMutex do
     if let some cached := (← lintCacheRef.get)[key]? then
       return cached
-    let (status, report?) ← requestWithState (← workerStatusRef.get) key
-    workerStatusRef.set status
-    let some report := report?
+    let some report ← request? key
       | return none
     let result := if report.ok then none else some report.toFailure
     lintCacheRef.modify fun cache => cache.insert key result
     pure result
+
+/--
+Formats a formula with KaTeX as the page script does. A formula that KaTeX rejects gives HTML that
+shows the error. Returning `none` leaves the formula to the browser: either the worker is
+unavailable or KaTeX failed without giving HTML.
+
+The worker holds one prelude at a time, so that a site's prelude is sent and stored once.
+-/
+def render? (payload : Payload) : IO (Option String) := do
+  let { mode, source, texPrelude } := payload
+  withLintRequestMutex do
+    let held? := (← renderCacheRef.get).filter (·.texPrelude == texPrelude)
+    if let some html? := held?.bind (·.html[(mode, source)]?) then
+      return html?
+    if held?.isNone then
+      let some _ ← request? (json% { renderPrelude: $texPrelude }).compress
+        | return none
+      renderCacheRef.set (some { texPrelude })
+    let some report ← request? (json% { render: { mode: $mode, source: $source } }).compress
+      | return none
+    renderCacheRef.modify <| Option.map fun cache =>
+      { cache with html := cache.html.insert (mode, source) report.html }
+    pure report.html
+
+/-- Whether the Node+KaTeX worker can format formulas. -/
+def available : IO Bool :=
+  return (← render? { mode := .inline, source := "" }).isSome
 
 /-- Render the most precise span wording we have, preferring source-relative spans over KaTeX-input ones. -/
 private def spanText? (label : String) (span? : Option Span) : Option MessageData :=

@@ -94,7 +94,7 @@ such a dependency automatically remains a separate design choice.
 - Downstream project-template and FLT integrations reused the corrected
   artifacts and passed `vbp check`; UPC-0020 owns the cache-in-place performance
   measurements and external-consumer evidence.
-- The private `katex-lint.mjs` worker is covered by the explicit
+- The private `katex-worker.mjs` worker is covered by the explicit
   `mathLintWorkerJs` input and the library `needs` edge. Contract tests discover
   textual `include_str` assets and reject an uncovered worker or browser input.
 
